@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 – Live startet wieder auf HAOS
+
+- Behoben: In 0.9.0 brach der Live-Kanal auf HAOS nach etwa 5 s ab und startete in Schleife neu (kein Bild). Die Bilder gehen jetzt wieder mit festen 25 Bildern pro Sekunde an ffmpeg, wie bis 0.8.3; unveränderte Bilder werden einfach wiederholt.
+- Warnungen und Fehler von ffmpeg erscheinen im Protokoll der Verwaltung.
+- Endet ffmpeg in den ersten 15 s mit einem Fehler, wartet die App 30 s vor dem nächsten Versuch.
+
 ## 0.9.0 – Ablauf mit Videos und Überblendungen
 
 - Ein Thema kann einen **Ablauf** haben, der in Schleife läuft: *Vollbild* (nur das Hintergrundbild, für eine Dauer), *Kamerabild* (für eine Dauer) und *Videos* aus liview-ha (eine Serie oder alle; neueste, von heute, von gestern, Favoriten, ab n Sternen oder zufällig; Anzahl). Zwischen den Abschnitten wird weich überblendet (Vorgabe 2 s, einstellbar, 0 = Schnitt), beim Vollbild auch die Balken. Ohne Ablauf zeigt Live wie bisher das Kamerabild.

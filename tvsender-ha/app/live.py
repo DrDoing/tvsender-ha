@@ -26,6 +26,9 @@ from .themen import Themen
 log = logging.getLogger("tv_sender.live")
 
 LEERLAUF_S = 120
+FPS = 25
+# Endet ffmpeg so frueh mit Fehler, war es ein Startfehler: vor dem naechsten Versuch warten
+STARTFEHLER_S = 15
 # Nach einem Start per Automation so lange laufen, auch wenn der Fernseher noch nicht abruft
 SCHONFRIST_S = 180
 ENDE_EREIGNIS = "tvsender_ha_live_ende"
@@ -147,29 +150,36 @@ class Live(Kanal):
         log.info("Live: Strom startet, %s, Thema %s", self.zustand["kodierung"], thema.get("name"))
         log.debug("live: %s", " ".join(befehl))
         start = time.monotonic()
-        self._prozess = subprocess.Popen(befehl, stdin=subprocess.PIPE)
+        self._prozess = subprocess.Popen(befehl, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        threading.Thread(target=_ffmpeg_meldungen, args=(self._prozess.stderr,), name="live-ffmpeg-log",
+                         daemon=True).start()
         _pipe_vergroessern(self._prozess.stdin)
         self.zustand["laeuft_seit"] = datetime.now().astimezone().isoformat(timespec="seconds")
         programm = mischer.Programm(self.szene, self._liview)
-        naechstes = time.monotonic()
+        bilder, neu_ab = 0, 0.0
+        sicht = memoryview(programm.voll)
         try:
             while not self.stop.is_set() and self.aktiv():
-                thema = self._thema()  # ein Themenwechsel wirkt mit dem naechsten Bild
-                self.werte.beobachten([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
-                ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
-                self.zustand["radio"] = dict(ton.zustand)
-                takt = programm.bild(datetime.now().astimezone(), thema, self.werte)
-                self.zustand["programm"] = dict(programm.zustand)
-                # Zeitstempel nach Uhr: ein verspaetetes Bild wird nicht nachgeholt, ffmpeg fuellt auf
-                self._prozess.stdin.write(memoryview(programm.voll))
+                jetzt = time.monotonic()
+                if jetzt >= neu_ab:  # neues Bild nur, wenn das Programm es verlangt (Video 40 ms, sonst bis 1 s)
+                    thema = self._thema()  # ein Themenwechsel wirkt mit dem naechsten Bild
+                    self.werte.beobachten([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
+                    ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
+                    self.zustand["radio"] = dict(ton.zustand)
+                    neu_ab = jetzt + programm.bild(datetime.now().astimezone(), thema, self.werte) - 0.005
+                    self.zustand["programm"] = dict(programm.zustand)
+                # Feste 25 Bilder/s seit dem Start: Bild n gehoert zu n/25 s. Wer zu spaet kommt, schreibt das
+                # Bild mehrfach, damit das Bild nicht hinter dem Ton (der im Takt der Uhr laeuft) zurueckfaellt.
+                soll = int((time.monotonic() - start) * FPS) + 1
+                if soll - bilder > 1:
+                    self.zustand["verspaetet"] += soll - bilder - 1
+                for _ in range(max(1, min(soll - bilder, 2 * FPS))):
+                    self._prozess.stdin.write(sicht)
+                    bilder += 1
                 self._prozess.stdin.flush()
-                naechstes += takt
-                warten = naechstes - time.monotonic()
+                warten = start + bilder / FPS - time.monotonic()
                 if warten > 0:
                     time.sleep(warten)
-                elif warten < -takt:
-                    self.zustand["verspaetet"] += 1
-                    naechstes = time.monotonic()
         except OSError as fehler:
             log.error("Live: ffmpeg ausgestiegen: %s", fehler)
         finally:
@@ -191,7 +201,7 @@ class Live(Kanal):
         dauer = time.monotonic() - start
         code = self._prozess.returncode
         log.info("Live: Strom endet nach %.0f s", dauer)
-        if code not in (0, None) and dauer < MIN_LAUF_S and not self.stop.is_set():
+        if code not in (0, None) and dauer < max(MIN_LAUF_S, STARTFEHLER_S) and not self.stop.is_set():
             log.error("Live: ffmpeg endet sofort mit Code %s", code)
             self.stop.wait(PAUSE_NACH_FEHLER_S)  # nicht im Sekundentakt neu starten
 
@@ -202,4 +212,15 @@ def _pipe_vergroessern(stdin) -> None:
         import fcntl
         fcntl.fcntl(stdin.fileno(), 1031, 16 * 2**20)  # F_SETPIPE_SZ; ohne Recht bleibt es beim Standard
     except (ImportError, OSError, ValueError):
+        pass
+
+
+def _ffmpeg_meldungen(stderr) -> None:
+    """Warnungen und Fehler des Live-ffmpeg ins Protokoll der App (Verwaltung -> Protokoll)."""
+    try:
+        for zeile in iter(stderr.readline, b""):
+            text = zeile.decode("utf-8", "replace").strip()
+            if text:
+                log.warning("ffmpeg: %s", text)
+    except (OSError, ValueError):
         pass
