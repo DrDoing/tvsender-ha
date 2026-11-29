@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.3 – Steuerung aus Automationen, weniger Arbeitsspeicher
+
+- Steuerung für Automationen (nur aus dem Netz von Home Assistant): `POST /steuerung/start` mit Thema (nur für diesen Lauf) und Dauer in Minuten startet Live sofort, `POST /steuerung/stop` beendet, `GET /steuerung/status` zeigt den Stand. Am Ende eines Laufs (Dauer, Stop oder niemand schaut mehr) sendet tvsender-ha das Ereignis `tvsender_ha_live_ende`, z. B. um den Fernseher in den Kunst-Modus zu schalten. Beispiele in der README.
+- Der Kanal „Zeitraffer“ läuft wie die Serienkanäle nur noch, solange jemand zuschaut (spart in Ruhe etwa 190 MB: ffmpeg und HLS-Stücke).
+- Nach jedem Neuzeichnen und nach dem Ende von Live gibt die App freigegebene Bilder an das System zurück; die Vorschau der Verwaltung behält keine Zwischenbilder mehr.
+- Verwaltung, „Stand“: Lauf per Automation und die Adresse für `rest_command`.
+
 ## 0.8.2 – Diagnose: Speicher und Überlagern auf der Grafikeinheit
 
 - Verwaltung, Abschnitt „Stand“: Speicher des Containers (Programme, Dateicache, tmpfs), jeder Prozess mit seinem Anteil (App, ffmpeg Live, ffmpeg Radio, Kanäle) und die Größe der HLS-Stücke.

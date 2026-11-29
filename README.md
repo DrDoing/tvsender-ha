@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.8.2**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.8.3**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -23,6 +23,56 @@ Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Be
 3. Alternativ eine IPTV-App:
    - **IPTV Smarters Pro** (Anmeldung mit Xtream Codes): Server `http://<HA-IP>:8080`, Benutzer und Passwort beliebig, z. B. `tv` / `tv`.
    - Apps mit M3U-Adresse: `http://<HA-IP>:8080/playlist.m3u`; am Canvas erprobt mit **SS IPTV** (Kanäle als Kacheln, Bedienung mit der Fernbedienung), am PC geht dieselbe Adresse in VLC.
+
+## Steuerung aus Home Assistant (Automationen)
+
+Eine Automation kann den Kanal „Live“ mit einem bestimmten Thema starten und danach den Fernseher darauf schalten. Die Steuerung ist nur aus dem Netz von Home Assistant erreichbar, unter dem Namen der App (steht in der Verwaltung unter „Automation“, z. B. `http://<repo-kennung>-tvsender-ha:8080`), nicht über die IP-Adresse.
+
+| Aufruf | Wirkung |
+|---|---|
+| `POST /steuerung/start` mit `{"thema": "<Name oder id>", "dauer": <Minuten>}` | Live rechnet sofort los, auch bevor der Fernseher abruft (3 min Schonfrist). Das Thema gilt nur für diesen Lauf, danach wieder das aktive aus der Verwaltung. `dauer` ist freiwillig. |
+| `POST /steuerung/stop` | beendet den Lauf, das Thema geht zurück |
+| `GET /steuerung/status` | `aktiv`, `kanal`, `pfad` (`/live/tv/tv/2.ts`), `thema`, `seit`, `bis`, `laeuft` |
+
+Der Lauf endet nach `dauer`, per `stop` oder wenn nach der Schonfrist 2 min niemand mehr abruft. Dann sendet tvsender-ha das Ereignis **`tvsender_ha_live_ende`** mit `grund` (`dauer`, `stop`, `niemand`), `thema` und `kanal`. Den Fernseher steuert tvsender-ha nicht; das machen die Automationen.
+
+```yaml
+rest_command:
+  tvsender_start:
+    url: http://<repo-kennung>-tvsender-ha:8080/steuerung/start
+    method: post
+    content_type: application/json
+    payload: '{"thema": "{{ thema }}", "dauer": {{ dauer | default(0) }}}'
+  tvsender_stop:
+    url: http://<repo-kennung>-tvsender-ha:8080/steuerung/stop
+    method: post
+
+automation:
+  - alias: Morgens Live auf dem Fernseher
+    triggers:
+      - trigger: time
+        at: "07:05:00"
+    actions:
+      - action: rest_command.tvsender_start
+        data:
+          thema: Guten Morgen
+          dauer: 60
+      - delay: 3
+      - action: media_player.play_media
+        target:
+          entity_id: media_player.fernseher_dlna
+        data:
+          media_content_id: http://<HA-IP>:8080/live/tv/tv/2.ts
+          media_content_type: video/mp2t
+  - alias: Nach Live zurück in den Kunst-Modus
+    triggers:
+      - trigger: event
+        event_type: tvsender_ha_live_ende
+    actions:
+      - action: script.kunstmodus   # eigenes Skript, das den Fernseher in seinen Ruhe-/Kunst-Modus schaltet
+```
+
+Hinweise für den Hisense Canvas (VIDAA): DLNA weckt ihn auch aus dem Kunst-Modus. Nach einem Neustart des Fernsehers kann die DLNA-Entität „nicht verfügbar“ sein, weil er eine neue UPnP-Kennung meldet; dann hilft `homeassistant.reload_config_entry` für die DLNA-Integration vor `play_media`. In den Kunst-Modus kommt er verlässlich mit den Tasten Home, 4 s warten, Power über die VIDAA-Integration; `launch_app` „Art Gallery“ öffnet nur die Galerie.
 
 ## Optionen
 

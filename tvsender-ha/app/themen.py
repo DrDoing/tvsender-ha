@@ -67,6 +67,17 @@ class Themen:
             self._pruefen(tid)
             return self._mit_pfad(tid)
 
+    def finden(self, text) -> str:
+        """id eines Themas aus id oder Name (Gross-/Kleinschreibung egal)."""
+        text = str(text or "").strip()
+        with self._sperre:
+            if text in self._stand["themen"]:
+                return text
+            for tid, thema in self._stand["themen"].items():
+                if str(thema.get("name", "")).strip().lower() == text.lower():
+                    return tid
+        raise ThemenFehler(f"Thema {text!r} gibt es nicht")
+
     def liste(self) -> dict:
         with self._sperre:
             themen = []

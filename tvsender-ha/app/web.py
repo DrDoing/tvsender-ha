@@ -33,6 +33,8 @@ TYPEN = {"m3u8": "application/vnd.apple.mpegurl", "ts": "video/mp2t"}
 # Docker-Netz der Add-ons ("hassio") an und setzt X-Ingress-Path; aus dem Heimnetz nicht.
 HASSIO_NETZ = ipaddress.ip_network("172.30.32.0/23")
 VERWALTUNG = "/verwaltung/"
+# Steuerung fuer Automationen (rest_command aus HA); wie die Verwaltung nur aus dem HA-Netz
+STEUERUNG = "/steuerung/"
 THEMA = re.compile(r"^/verwaltung/themen/([a-z0-9_-]{1,40})(?:/(hintergrund|aktiv|loeschen|vorschau\.jpg))?$")
 # HA-Ingress nimmt ohnehin nicht mehr an; die Seite verkleinert grosse Bilder vor dem Hochladen.
 KOERPER_MAX = 16 * 1024 * 1024
@@ -48,6 +50,8 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
             pfad = self.path.partition("?")[0]
             if pfad.startswith(VERWALTUNG):
                 return self._verwaltung(pfad, koerper)
+            if pfad.startswith(STEUERUNG):
+                return self._steuerung(pfad, koerper)
             self.do_GET(dict(parse_qsl(koerper.decode("utf-8", "replace"))))
 
         def do_GET(self, formular: dict | None = None):  # noqa: N802 - Name aus http.server
@@ -55,6 +59,8 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
             if pfad.startswith(VERWALTUNG) or (pfad == "/" and self.headers.get("X-Ingress-Path")):
                 self._abfrage = dict(parse_qsl(abfrage))
                 return self._verwaltung(pfad)
+            if pfad.startswith(STEUERUNG):
+                return self._steuerung(pfad, None)
             if pfad in xtream.API:
                 parameter = {**dict(parse_qsl(abfrage)), **(formular or {})}
                 antwort = xtream.api(parameter, self._host(), sender.kanaele())
@@ -137,6 +143,25 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                 return self._json(verwaltung.diagnose())
             if pfad == VERWALTUNG + "protokoll":
                 return self._antwort(verwaltung.protokoll().encode("utf-8"), "text/plain; charset=utf-8")
+            self.send_error(404)
+
+        def _steuerung(self, pfad: str, koerper: bytes | None) -> None:
+            """POST start {"thema", "dauer"} / POST stop / GET status."""
+            if not self._aus_ha_netz("Steuerung"):
+                return self.send_error(403, "Nur aus dem Netz von Home Assistant")
+            live = verwaltung.live
+            try:
+                if pfad == STEUERUNG + "status":
+                    return self._json(live.steuerung())
+                if koerper is None:
+                    return self.send_error(405, "POST erwartet")
+                if pfad == STEUERUNG + "start":
+                    daten = _json_lesen(koerper)
+                    return self._json(live.starten(daten.get("thema"), daten.get("dauer")))
+                if pfad == STEUERUNG + "stop":
+                    return self._json(live.stoppen())
+            except ThemenFehler as fehler:
+                return self._json({"fehler": str(fehler)}, 400)
             self.send_error(404)
 
         def _themen(self, pfad: str, koerper: bytes | None) -> None:

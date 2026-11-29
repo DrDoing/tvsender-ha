@@ -103,7 +103,13 @@ async function stand() {
       : "aus (Stille)") : "") +
     zeile("Thema", esc(s.thema.name) + "<br>" + esc(s.thema.hintergrund || "kein Hintergrundbild")) +
     zeile("Werte oben", werte(s.thema.oben)) + zeile("Werte unten", werte(s.thema.unten)) +
-    zeile("Kanäle", s.kanaele.map(k => k.nr + " " + esc(k.titel)).join(", ")) + speicherZeilen(s.speicher);
+    zeile("Kanäle", s.kanaele.map(k => k.nr + " " + esc(k.titel)).join(", ")) +
+    (s.steuerung ? zeile("Automation", (s.steuerung.aktiv
+      ? `gestartet ${esc(String(s.steuerung.seit).slice(11, 16))}, Thema ${esc(s.steuerung.thema)}` +
+        (s.steuerung.bis ? ` bis ${esc(String(s.steuerung.bis).slice(11, 16))}` : "")
+      : '<span class="leise">kein Lauf per Automation</span>') +
+      `<br><span class="leise">Adresse für rest_command: ${esc(s.steuerung.adresse)}/steuerung/start</span>`) : "") +
+    speicherZeilen(s.speicher);
   $("protokoll").textContent = await (await fetch("verwaltung/protokoll")).text();
 }
 

@@ -12,6 +12,8 @@ Sekunde dasselbe Bild an ffmpeg. Zeichenweise und Schriften wie in
 liview/app/live.py, die Balken sind niedriger (300 statt 540 px).
 """
 
+import ctypes
+import gc
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -50,6 +52,15 @@ def schrift(groesse: int, fett: bool = False) -> ImageFont.FreeTypeFont:
         else:
             _schriften[schluessel] = ImageFont.load_default(groesse)
     return _schriften[schluessel]
+
+
+def speicher_freigeben() -> None:
+    """Freigegebene Bilder (je 25 MB) wirklich an das System zurueckgeben (glibc behaelt sie sonst)."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass  # nicht unter glibc (lokaler Test)
 
 
 def cover(bild: Image.Image, groesse: tuple[int, int], lage: float = 0.5) -> Image.Image:
@@ -102,8 +113,10 @@ class Szene:
         schluessel = (self._hintergrund_schluessel, self._kamera_schluessel, jetzt.strftime("%Y-%m-%d %H:%M"),
                       tuple(oben), tuple(unten))
         if schluessel != self._basis_schluessel or self._basis is None:
+            self._basis = None  # das alte Bild vor dem neuen freigeben
             self._basis = self._basis_zeichnen(jetzt, oben, unten)
             self._basis_schluessel = schluessel
+            speicher_freigeben()
         return self._basis
 
     # --- Bausteine -------------------------------------------------------

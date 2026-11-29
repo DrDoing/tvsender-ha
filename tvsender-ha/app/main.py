@@ -7,10 +7,9 @@ import threading
 from . import config, web
 from .live import Live
 from .protokoll import PUFFER
-from .sender import Sender
+from .sender import Abrufkanal, Sender
 from .themen import Themen
 from .verwaltung import Verwaltung
-from .zeitraffer import Zeitraffer
 
 log = logging.getLogger("tv_sender")
 
@@ -30,13 +29,11 @@ def main() -> None:
     stop = threading.Event()
     themen = Themen(config.DATEN, opts.liview_path)
     live = Live(config.HLS_ROOT, stop, opts.liview_path, themen)
-    kanaele = [
-        Zeitraffer(config.HLS_ROOT, stop, opts.liview_path, opts.zeitraffer_anzahl),
-        live,
-    ]
-    for kanal in kanaele:
-        kanal.start()
-    sender = Sender(kanaele, config.HLS_ROOT, opts.liview_path, opts.serien_anzahl, config.DATEN, stop)
+    # Zeitraffer wie die Serienkanaele nur bei Abruf; Live ist ein eigener Faden
+    zeitraffer = Abrufkanal("zeitraffer", "Zeitraffer", 1, config.HLS_ROOT, opts.liview_path,
+                            opts.zeitraffer_anzahl)
+    live.start()
+    sender = Sender([zeitraffer, live], config.HLS_ROOT, opts.liview_path, opts.serien_anzahl, config.DATEN, stop)
     sender.start()
 
     httpd = web.server(config.PORT, config.HLS_ROOT, sender, Verwaltung(live, opts.liview_path, themen, sender))
@@ -50,8 +47,7 @@ def main() -> None:
     signal.signal(signal.SIGINT, beenden)
     log.info("Playlist: http://<HA-IP>:%d/playlist.m3u", config.PORT)
     httpd.serve_forever()
-    for kanal in kanaele:
-        kanal.join(15)
+    live.join(15)
 
 
 if __name__ == "__main__":

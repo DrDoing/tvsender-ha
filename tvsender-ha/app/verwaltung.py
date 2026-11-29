@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import os
+import socket
 import threading
 import time
 import urllib.parse
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from . import config, gpu, ha, quelle, system
 from .protokoll import PUFFER
-from .szene import Szene
+from .szene import Szene, speicher_freigeben
 
 log = logging.getLogger("tv_sender.verwaltung")
 
@@ -30,8 +31,8 @@ class Verwaltung:
         self.themen = themen
         self.sender = sender
         self.hls_root = hls_root
-        # Eigene Szene fuer die Vorschau: die des Live-Kanals gehoert seinem Faden
-        self._szene = Szene(liview)
+        # Vorschau mit eigener Szene (die des Live-Kanals gehoert seinem Faden), je Aufruf neu,
+        # damit ihre Zwischenbilder nicht dauerhaft Speicher belegen
         self._szene_sperre = threading.Lock()
         self._entitaeten: tuple[float, dict] | None = None
 
@@ -46,6 +47,7 @@ class Verwaltung:
                       "oben": thema.get("oben"), "unten": thema.get("unten")},
             "kanaele": [{"nr": k.nr, "name": k.name, "titel": k.titel} for k in self.sender.kanaele()],
             "speicher": system.speicher(self.hls_root),
+            "steuerung": {**self.live.steuerung(), "adresse": f"http://{socket.gethostname()}:{config.PORT}"},
         }
 
     def diagnose(self) -> dict:
@@ -110,10 +112,11 @@ class Verwaltung:
         thema = self.themen.holen(tid)
         werte = _Werte([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
         with self._szene_sperre:
-            bild = self._szene.zeichnen(datetime.now().astimezone(), thema, werte)
-            bild = bild.resize(VORSCHAU)
+            bild = Szene(self.liview).zeichnen(datetime.now().astimezone(), thema, werte).resize(VORSCHAU)
         puffer = io.BytesIO()
         bild.save(puffer, "JPEG", quality=85)
+        del bild
+        speicher_freigeben()
         return puffer.getvalue()
 
 

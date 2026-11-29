@@ -5,7 +5,7 @@ ab Nummer 3; alle Zeitraum-Renderings ("zeitraum-...") teilen sich einen. Die
 Nummern werden unter /data gemerkt, damit DLNA-Skripte und IPTV-Apps sie
 behalten, auch wenn spaeter neue Serien dazukommen.
 
-Serienkanaele laufen nur, solange jemand zuschaut: Jeder Abruf von Playlist,
+Zeitraffer und Serienkanaele laufen nur, solange jemand zuschaut: Jeder Abruf von Playlist,
 Stueck oder TS-Strom haelt sie wach, nach LEERLAUF_S ohne Abruf endet ffmpeg
 und ihr Ordner wird geleert. So liegen nicht fuer jede Serie dauernd
 4K-Stuecke im Arbeitsspeicher. Alle 10 s raeumt der Sender ausserdem in jedem
@@ -41,18 +41,19 @@ def titel(gruppe_: str) -> str:
     return "Zeiträume" if gruppe_ == ZEITRAUM else gruppe_.replace("-", " ").title()
 
 
-class Serienkanal:
-    """Kanal fuer eine liview-Serie; der Zeitraffer-Lauf dahinter startet erst beim Abruf."""
+class Abrufkanal:
+    """Kanal aus liview-Videos, dessen Zeitraffer-Lauf erst beim Abruf startet und im Leerlauf pausiert."""
 
-    def __init__(self, gruppe_: str, nr: int, hls_root: Path, liview: Path, anzahl: int):
-        self.gruppe = gruppe_
+    def __init__(self, name: str, titel_: str, nr: int, hls_root: Path, liview: Path, anzahl: int,
+                 auswahl=None):
         self.nr = nr
-        self.name = f"serie-{gruppe_}"
-        self.titel = titel(gruppe_)
+        self.name = name
+        self.titel = titel_
         self.ordner = hls_root / self.name
         self._hls_root = hls_root
         self._liview = liview
         self._anzahl = anzahl
+        self._auswahl = auswahl
         self._lauf: Zeitraffer | None = None
         self._zuletzt = 0.0
         self._sperre = threading.Lock()
@@ -72,7 +73,7 @@ class Serienkanal:
             shutil.rmtree(self.ordner, ignore_errors=True)
             log.info("%s: Kanal startet", self.titel)
             self._lauf = Zeitraffer(self._hls_root, threading.Event(), self._liview, self._anzahl,
-                                    self.name, self.titel, self._passt)
+                                    self.name, self.titel, self._auswahl)
             self._lauf.start()
 
     def pruefen(self, beenden: bool = False) -> None:
@@ -88,6 +89,15 @@ class Serienkanal:
                 if not beenden:
                     log.info("%s: niemand schaut zu, Kanal pausiert", self.titel)
                 self._lauf.stop.set()
+
+
+
+class Serienkanal(Abrufkanal):
+    """Kanal fuer eine liview-Serie (alle Zeitraum-Renderings teilen sich einen)."""
+
+    def __init__(self, gruppe_: str, nr: int, hls_root: Path, liview: Path, anzahl: int):
+        self.gruppe = gruppe_
+        super().__init__(f"serie-{gruppe_}", titel(gruppe_), nr, hls_root, liview, anzahl, self._passt)
 
     def _passt(self, serie: str) -> bool:
         return gruppe(serie) == self.gruppe
@@ -152,13 +162,15 @@ class Sender(threading.Thread):
             if time.monotonic() - letzte >= AKTUALISIEREN_S:
                 self.aktualisieren()
                 letzte = time.monotonic()
-            for kanal in self.kanaele()[len(self._feste):]:
-                kanal.pruefen()
+            for kanal in self.kanaele():
+                if isinstance(kanal, Abrufkanal):
+                    kanal.pruefen()
             frei = sum(aufraeumen(kanal.ordner) for kanal in self.kanaele())
             if frei:
                 log.debug("Alte Stuecke geloescht: %.1f MB", frei / 1e6)
-        for kanal in self.kanaele()[len(self._feste):]:
-            kanal.pruefen(beenden=True)
+        for kanal in self.kanaele():
+            if isinstance(kanal, Abrufkanal):
+                kanal.pruefen(beenden=True)
 
     def _laden(self) -> dict[str, int]:
         try:

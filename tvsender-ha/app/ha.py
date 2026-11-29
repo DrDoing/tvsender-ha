@@ -60,6 +60,18 @@ def zustand(entitaet: str) -> dict:
     return _holen(f"/states/{entitaet}")
 
 
+def ereignis(typ: str, daten: dict) -> None:
+    """Ein Ereignis in Home Assistant ausloesen (Ausloeser "Ereignis" in Automationen)."""
+    if not verfuegbar():
+        log.warning("Ereignis %s nicht gesendet: kein Zugang zu Home Assistant", typ)
+        return
+    try:
+        _holen(f"/events/{typ}", daten=daten)
+        log.info("Ereignis %s an Home Assistant: %s", typ, daten)
+    except Exception as fehler:  # noqa: BLE001
+        log.warning("Ereignis %s nicht gesendet: %s", typ, fehler)
+
+
 def alle_zustaende() -> list[dict]:
     """Alle Entitaeten mit state und attributes (fuer die Auswahl in der Verwaltung)."""
     return _holen("/states", timeout=20)
