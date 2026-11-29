@@ -83,7 +83,7 @@ def _encoder_x264() -> list[str]:
 
 
 def _probelauf(argumente: list[str]) -> tuple[bool, str, float]:
-    """ffmpeg kurz laufen lassen: (ok, letzte Zeilen von stderr, Sekunden)."""
+    """ffmpeg kurz laufen lassen: (ok, letzte Zeilen von stderr, Sekunden); bei Fehler mehr Zeilen."""
     start = time.monotonic()
     try:
         ergebnis = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-y", *argumente],
@@ -91,8 +91,10 @@ def _probelauf(argumente: list[str]) -> tuple[bool, str, float]:
         text, ok = ergebnis.stderr, ergebnis.returncode == 0
     except (OSError, subprocess.TimeoutExpired) as fehler:
         text, ok = str(fehler), False
-    zeilen = [z for z in text.strip().splitlines() if z.strip()]
-    return ok, "\n".join(zeilen[-6:]), round(time.monotonic() - start, 1)
+    alle = text.replace("\r", "\n").splitlines()
+    zeilen = [z for z in alle if z.strip() and not z.startswith("frame=")]
+    fortschritt = [z for z in alle if z.startswith("frame=")][-1:] if ok else []
+    return ok, "\n".join(zeilen[-(4 if ok else 20):] + fortschritt), round(time.monotonic() - start, 1)
 
 
 def _befehl(*befehl: str) -> str:
@@ -105,8 +107,52 @@ def _befehl(*befehl: str) -> str:
         return str(fehler)
 
 
+# Feste Eingaben fuer Proben: Testbild, Balken-Ebene mit Transparenz (wie im Live-Bild), Video
+def _ebene_rgba() -> str:
+    """Durchsichtige 4K-Ebene mit halbdunklen Balken oben und unten (300 px), wie die Szene."""
+    return (f"color=c=black@0.0:s={BREITE}x{HOEHE}:r={FPS}:d=5,format=rgba,"
+            f"drawbox=x=0:y=0:w={BREITE}:h=300:color=black@0.6:t=fill,"
+            f"drawbox=x=0:y={HOEHE - 300}:w={BREITE}:h=300:color=black@0.6:t=fill")
+
+
+def _eingaben(video: Path | None) -> dict[str, list[str]]:
+    farbe = f"color=c=0x203040:s={BREITE}x{HOEHE}:r={FPS}:d=5"
+    eingaben = {
+        "farbe": ["-f", "lavfi", "-i", farbe],
+        "farbe_1fps": ["-f", "lavfi", "-i", f"color=c=0x203040:s={BREITE}x{HOEHE}:r=1:d=5"],
+        "ebene": ["-f", "lavfi", "-i", _ebene_rgba()],
+    }
+    if video is not None:
+        eingaben["video"] = ["-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi",
+                             "-t", "5", "-i", str(video)]
+        eingaben["video_cpu"] = ["-t", "5", "-i", str(video)]
+    return eingaben
+
+
+def probe(eingaenge: list, filtergraph: str, encoder: str, video: Path | None) -> dict:
+    """Ein frei gewaehlter Filter mit festen Eingaben, Ausgabe nur nach -f null (Verwaltung, Diagnose).
+
+    Moeglich sind nur Namen aus _eingaben() und ein Filtergraph; es entsteht keine Datei.
+    """
+    verfuegbar = _eingaben(video)
+    if not isinstance(eingaenge, list) or not 1 <= len(eingaenge) <= 3 or \
+            any(e not in verfuegbar for e in eingaenge):
+        return {"ok": False, "text": f"Eingaben: 1 bis 3 aus {sorted(verfuegbar)}", "sekunden": 0}
+    if not isinstance(filtergraph, str) or not filtergraph or len(filtergraph) > 2000:
+        return {"ok": False, "text": "Filtergraph fehlt oder ist zu lang", "sekunden": 0}
+    ausgabe = {"vaapi": _encoder_vaapi(), "x264": _encoder_x264(), "roh": ["-c:v", "rawvideo"]}.get(encoder)
+    if ausgabe is None:
+        return {"ok": False, "text": "Encoder: vaapi, x264 oder roh", "sekunden": 0}
+    argumente = [*_hw_init()]
+    for name in eingaenge:
+        argumente += verfuegbar[name]
+    argumente += ["-filter_complex", filtergraph, *ausgabe, "-t", "5", "-f", "null", "-"]
+    ok, text, sekunden = _probelauf(argumente)
+    return {"ok": ok, "text": text, "sekunden": sekunden}
+
+
 def diagnose(video: Path | None) -> dict:
-    """Was kann die Grafikeinheit? Fuer die Verwaltungsseite, dauert etwa eine halbe Minute."""
+    """Was kann die Grafikeinheit? Fuer die Verwaltungsseite, dauert etwa eine Minute."""
     ergebnis: dict = {
         "geraet": GERAET,
         "geraet_da": Path(GERAET).exists(),
@@ -114,26 +160,42 @@ def diagnose(video: Path | None) -> dict:
         "encoder": [z.strip() for z in _befehl("ffmpeg", "-hide_banner", "-encoders").splitlines() if "vaapi" in z],
         "filter": [z.strip() for z in _befehl("ffmpeg", "-hide_banner", "-filters").splitlines() if "vaapi" in z],
         "version": _befehl("ffmpeg", "-hide_banner", "-version").splitlines()[:1],
+        "overlay_vaapi_hilfe": _befehl("ffmpeg", "-hide_banner", "-h", "filter=overlay_vaapi")[-1500:],
         "proben": {},
     }
     proben = ergebnis["proben"]
-    farbe = f"color=c=0x203040:s={BREITE}x{HOEHE}:r={FPS}:d=5"
-    proben["ebene_hochladen_kodieren"] = _probelauf(_hw_init() + [
-        "-f", "lavfi", "-i", farbe, "-vf", "format=nv12,hwupload", *_encoder_vaapi(), "-f", "null", "-"])
-    proben["x264_vergleich"] = _probelauf([
-        "-f", "lavfi", "-i", farbe, "-vf", "format=yuv420p", *_encoder_x264(), "-f", "null", "-"])
+    e = _eingaben(video)
+    proben["ebene_hochladen_kodieren"] = _probelauf(_hw_init() + e["farbe"] + [
+        "-vf", "format=nv12,hwupload", *_encoder_vaapi(), "-f", "null", "-"])
+    # Wie Live: ein Bild pro Sekunde umrechnen und hochladen, erst auf der GPU auf 25 fps
+    proben["live_nachbau_1fps"] = _probelauf(_hw_init() + e["farbe_1fps"] + [
+        "-vf", f"format=nv12,hwupload,fps={FPS}", *_encoder_vaapi(), "-f", "null", "-"])
+    proben["x264_vergleich"] = _probelauf(e["farbe"] + [
+        "-vf", "format=yuv420p", *_encoder_x264(), "-f", "null", "-"])
     if video is None:
         proben["video"] = (False, "kein liview-Video gefunden", 0.0)
         return ergebnis
-    hw_video = ["-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi",
-                "-t", "5", "-i", str(video)]
-    proben["video_dekodieren_skalieren"] = _probelauf(_hw_init() + hw_video + [
+    proben["video_dekodieren_skalieren"] = _probelauf(_hw_init() + e["video"] + [
         "-vf", "scale_vaapi=w=2772:h=1560", *_encoder_vaapi(), "-f", "null", "-"])
-    proben["video_ueberlagern_gpu"] = _probelauf(_hw_init() + ["-f", "lavfi", "-i", farbe] + hw_video + [
-        "-filter_complex", "[0:v]format=nv12,hwupload[h];[1:v]scale_vaapi=w=2772:h=1560[v];"
+    # A: Video auf das Testbild (bisherige Probe, Ausgabeformat ausdruecklich nv12)
+    proben["gpu_A_video_auf_bild"] = _probelauf(_hw_init() + e["farbe"] + e["video"] + [
+        "-filter_complex", "[0:v]format=nv12,hwupload[h];[1:v]scale_vaapi=w=2772:h=1560:format=nv12[v];"
                            "[h][v]overlay_vaapi=x=534:y=300",
         *_encoder_vaapi(), "-f", "null", "-"])
-    proben["video_ueberlagern_cpu"] = _probelauf(_hw_init() + ["-f", "lavfi", "-i", farbe, "-t", "5", "-i", str(video)] + [
+    # B: der eigentliche Aufbau: Balken-Ebene mit Transparenz ueber dem Video im Vollbild
+    proben["gpu_B_ebene_ueber_video"] = _probelauf(_hw_init() + e["video"] + e["ebene"] + [
+        "-filter_complex", f"[0:v]scale_vaapi=w={BREITE}:h={HOEHE}:format=nv12[v];[1:v]hwupload[o];"
+                           "[v][o]overlay_vaapi=x=0:y=0",
+        *_encoder_vaapi(), "-f", "null", "-"])
+    # C: wie B, das Video aber auf der CPU dekodiert und hochgeladen (beide Eingaben aus hwupload)
+    proben["gpu_C_ebene_ueber_video_hochgeladen"] = _probelauf(_hw_init() + e["video_cpu"] + e["ebene"] + [
+        "-filter_complex", f"[0:v]scale={BREITE}:{HOEHE},format=nv12,hwupload[v];[1:v]hwupload[o];"
+                           "[v][o]overlay_vaapi=x=0:y=0",
+        *_encoder_vaapi(), "-f", "null", "-"])
+    proben["cpu_ebene_ueber_video"] = _probelauf(_hw_init() + e["video_cpu"] + e["ebene"] + [
+        "-filter_complex", f"[0:v]scale={BREITE}:{HOEHE}[v];[v][1:v]overlay=0:0,format=nv12,hwupload",
+        *_encoder_vaapi(), "-f", "null", "-"])
+    proben["video_ueberlagern_cpu"] = _probelauf(_hw_init() + e["farbe"] + e["video_cpu"] + [
         "-filter_complex", "[1:v]scale=2772:1560[v];[0:v][v]overlay=534:300,format=nv12,hwupload",
         *_encoder_vaapi(), "-f", "null", "-"])
     return ergebnis

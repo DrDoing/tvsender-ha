@@ -117,6 +117,11 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
         def _verwaltung(self, pfad: str, koerper: bytes | None = None) -> None:
             if not self._aus_ha_netz("Verwaltung"):
                 return self.send_error(403, "Nur ueber Home Assistant (Ingress)")
+            if pfad == VERWALTUNG + "probe" and koerper is not None:
+                try:
+                    return self._json(verwaltung.probe(_json_lesen(koerper)))
+                except ThemenFehler as fehler:
+                    return self._json({"fehler": str(fehler)}, 400)
             if pfad == VERWALTUNG + "radio":
                 return self._json(verwaltung.radio_suche(getattr(self, "_abfrage", {}).get("suche", "")))
             if pfad.startswith(VERWALTUNG + "themen") or pfad == VERWALTUNG + "entitaeten":

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 – Diagnose: Speicher und Überlagern auf der Grafikeinheit
+
+- Verwaltung, Abschnitt „Stand“: Speicher des Containers (Programme, Dateicache, tmpfs), jeder Prozess mit seinem Anteil (App, ffmpeg Live, ffmpeg Radio, Kanäle) und die Größe der HLS-Stücke.
+- Diagnose der Grafikeinheit: Nachbau des Live-Kanals (ein Bild pro Sekunde), Überlagern im eigentlichen Aufbau (durchsichtige Balken-Ebene über einem Video, auf der Grafikeinheit und auf der CPU), längere Fehlermeldungen und die Hilfe zu `overlay_vaapi`.
+- Für die Fehlersuche: `POST verwaltung/probe` testet einen ffmpeg-Filter mit festen Eingaben (Testbild, Balken-Ebene, neuestes liview-Video) ohne Ausgabedatei; nur über Home Assistant (Ingress) erreichbar.
+
 ## 0.8.1 – Radio, Uhr ohne Sekunden, lesbare Werte
 
 - Radio im Kanal „Live“: je Thema ein Sender aus dem Senderverzeichnis radio-browser.info (Suche in der Verwaltung, Probehören im Browser) und eine Lautstärke (Vorgabe 50 %). Ohne Sender läuft eine stille Tonspur. Bricht der Sender ab, geht es mit Stille weiter, und die App verbindet sich selbst neu; das Bild läuft davon unberührt.

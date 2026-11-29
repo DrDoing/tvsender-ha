@@ -11,7 +11,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import gpu, ha, quelle
+from . import config, gpu, ha, quelle, system
 from .protokoll import PUFFER
 from .szene import Szene
 
@@ -24,11 +24,12 @@ VORSCHAU = (960, 540)
 
 
 class Verwaltung:
-    def __init__(self, live, liview: Path, themen, sender):
+    def __init__(self, live, liview: Path, themen, sender, hls_root: Path = config.HLS_ROOT):
         self.live = live
         self.liview = liview
         self.themen = themen
         self.sender = sender
+        self.hls_root = hls_root
         # Eigene Szene fuer die Vorschau: die des Live-Kanals gehoert seinem Faden
         self._szene = Szene(liview)
         self._szene_sperre = threading.Lock()
@@ -44,11 +45,18 @@ class Verwaltung:
                       "hintergrund": str(thema["hintergrund_pfad"] or ""),
                       "oben": thema.get("oben"), "unten": thema.get("unten")},
             "kanaele": [{"nr": k.nr, "name": k.name, "titel": k.titel} for k in self.sender.kanaele()],
+            "speicher": system.speicher(self.hls_root),
         }
 
     def diagnose(self) -> dict:
         videos = quelle.zeitraffer(self.liview, 1)
         return gpu.diagnose(videos[-1].pfad if videos else None)
+
+    def probe(self, daten: dict) -> dict:
+        """Ein Filtergraph mit festen Eingaben (gpu.probe), fuer die Fehlersuche an der Grafikeinheit."""
+        videos = quelle.zeitraffer(self.liview, 1)
+        return gpu.probe(daten.get("eingaenge"), daten.get("filter"), daten.get("encoder", "vaapi"),
+                         videos[-1].pfad if videos else None)
 
     def protokoll(self) -> str:
         return "\n".join(PUFFER.zeilen) + "\n"

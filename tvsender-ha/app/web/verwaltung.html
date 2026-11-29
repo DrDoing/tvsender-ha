@@ -68,7 +68,7 @@
   </div>
 </section>
 <section><h2>Grafikeinheit</h2>
-  <p><button id="pruefen">Diagnose starten</button> <span id="dhinweis" style="color:var(--leise)">dauert etwa eine halbe Minute</span></p>
+  <p><button id="pruefen">Diagnose starten</button> <span id="dhinweis" style="color:var(--leise)">dauert etwa eine Minute</span></p>
   <table id="diagnose"></table></section>
 <section><h2>Protokoll</h2><pre id="protokoll"></pre></section>
 <script>
@@ -77,6 +77,19 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
 const zeile = (k, v) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`;
 const janein = b => b === null || b === undefined ? "noch nicht geprüft" : b ? '<span class="ja">ja</span>' : '<span class="nein">nein</span>';
+
+function speicherZeilen(sp) {
+  if (!sp) return "";
+  const mb = v => v === null || v === undefined ? "–" : Math.round(v) + " MB";
+  const c = sp.container;
+  let html = c ? zeile("Speicher (Container)", `<b>${mb(c.gesamt_mb)}</b>` +
+    ` <span class="leise">· Programme ${mb(c.anon_mb)} · Dateicache ${mb(c.dateicache_mb)} · tmpfs ${mb(c.tmpfs_mb)}` +
+    (c.kernel_mb !== null ? ` · Kernel ${mb(c.kernel_mb)}` : "") + "</span>") : "";
+  if (sp.prozesse && sp.prozesse.length)
+    html += zeile("Prozesse", sp.prozesse.map(p => `${esc(p.rolle)} ${mb(p.rss_mb)}`).join("<br>"));
+  if (sp.hls_mb !== null) html += zeile("HLS-Stücke", mb(sp.hls_mb));
+  return html;
+}
 
 async function stand() {
   const s = await (await fetch("verwaltung/status")).json();
@@ -90,7 +103,7 @@ async function stand() {
       : "aus (Stille)") : "") +
     zeile("Thema", esc(s.thema.name) + "<br>" + esc(s.thema.hintergrund || "kein Hintergrundbild")) +
     zeile("Werte oben", werte(s.thema.oben)) + zeile("Werte unten", werte(s.thema.unten)) +
-    zeile("Kanäle", s.kanaele.map(k => k.nr + " " + esc(k.titel)).join(", "));
+    zeile("Kanäle", s.kanaele.map(k => k.nr + " " + esc(k.titel)).join(", ")) + speicherZeilen(s.speicher);
   $("protokoll").textContent = await (await fetch("verwaltung/protokoll")).text();
 }
 
@@ -104,8 +117,9 @@ $("pruefen").onclick = async () => {
     for (const [name, [ok, text, s]] of Object.entries(d.proben))
       html += zeile(name, janein(ok) + ` (${s} s)<pre>${esc(text)}</pre>`);
     html += zeile("vainfo", `<pre>${esc(d.vainfo)}</pre>`);
+    if (d.overlay_vaapi_hilfe) html += zeile("overlay_vaapi", `<pre>${esc(d.overlay_vaapi_hilfe)}</pre>`);
     $("diagnose").innerHTML = html;
-  } finally { $("pruefen").disabled = false; $("dhinweis").textContent = "dauert etwa eine halbe Minute"; }
+  } finally { $("pruefen").disabled = false; $("dhinweis").textContent = "dauert etwa eine Minute"; }
 };
 
 // --- Themen ----------------------------------------------------------------

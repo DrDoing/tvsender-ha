@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.8.1**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.8.2**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -41,7 +41,7 @@ tvsender-ha zeichnet das Bild selbst: Hintergrund des Themas, in der Mitte das n
 
 ## Verwaltung
 
-In der Seitenleiste von Home Assistant unter „TV-Sender“ (Ingress): Stand, Themen, Diagnose der Grafikeinheit, Protokoll.
+In der Seitenleiste von Home Assistant unter „TV-Sender“ (Ingress): Stand mit Speicher je Prozess, Themen, Diagnose der Grafikeinheit, Protokoll.
 
 **Themen:** Ein Thema legt fest, wie „Live“ aussieht: Hintergrundbild und bis zu 2 Werte im Balken oben und 6 unten. Themen lassen sich anlegen, kopieren, löschen und aktivieren; das aktive Thema gilt ab der nächsten Sekunde, auch wenn gerade jemand zuschaut. Ein hochgeladenes Bild wird auf 3840×2160 zugeschnitten, ein Regler verschiebt den Ausschnitt; das Original bleibt erhalten. Die Werte werden aus der Liste der Entitäten von Home Assistant gewählt; Zeitstempel erscheinen als Uhrzeit, Wetterlagen auf Deutsch, und zu jeder Wetter-Entität gibt es Höchst- und Tiefstwert von heute und morgen. Das Vorschaubild zeigt das Live-Bild des Themas mit aktuellen Werten, ohne dass der Kanal laufen muss.
 
