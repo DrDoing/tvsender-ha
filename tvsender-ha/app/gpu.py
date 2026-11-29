@@ -66,8 +66,11 @@ def ebene_kodieren(eingang_fps: int, ton_eingang: list[str] | None = None,
     return [*eingang, "-vf", f"{farbe},format=yuv420p,fps={FPS}", *_encoder_x264(), *ton]
 
 
-def nv12_kodieren(ton_eingang: list[str], ton_ausgabe: list[str]) -> list[str]:
-    """ffmpeg-Argumente: ganze Bilder (nv12, 3840x2160) von stdin mit festen 25 Bildern/s.
+def nv12_kodieren(bild_url: str, ton_eingang: list[str], ton_ausgabe: list[str]) -> list[str]:
+    """ffmpeg-Argumente: ganze Bilder (nv12, 3840x2160) mit festen 25 Bildern/s von bild_url.
+
+    bild_url ist eine lokale TCP-Verbindung mit grossem Puffer: 25 x 12 MB/s passen nicht schnell genug
+    durch eine Pipe mit 64 KB (0.9.2 auf HAOS: ffmpeg nahm nur etwa 5 Bilder/s ab).
 
     live.py schickt jedes Bild im Takt von 40 ms (unveraenderte Bilder einfach noch einmal) und holt
     Verspaetungen nach, wie bis 0.8.3. Die rohen Bilder tragen keine Farbangaben; setparams kennzeichnet
@@ -75,7 +78,7 @@ def nv12_kodieren(ton_eingang: list[str], ton_ausgabe: list[str]) -> list[str]:
     umrechnen ("Impossible to convert ... hwupload ... auto_scale") und bricht ab (0.9.0/0.9.1 auf HAOS).
     """
     eingang = ["-f", "rawvideo", "-pix_fmt", "nv12", "-s", f"{BREITE}x{HOEHE}", "-framerate", str(FPS),
-               "-i", "pipe:0", *ton_eingang]
+               "-i", bild_url, *ton_eingang]
     ton = ["-map", "0:v", "-map", "1:a", *ton_ausgabe]
     if vaapi():
         return [*_hw_init(), *eingang, "-vf", f"format=nv12,{FARBANGABEN},hwupload", *_encoder_vaapi(), *ton]

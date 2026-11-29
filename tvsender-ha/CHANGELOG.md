@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3 – Live flüssig
+
+- Behoben: Mit 0.9.2 lief Live, aber ffmpeg nahm nur etwa 5 der 25 Bilder pro Sekunde ab (zu viele verspätete Bilder). Die Bilder (je 12 MB) gehen jetzt über eine lokale TCP-Verbindung mit großem Puffer statt durch eine Pipe.
+
 ## 0.9.2 – Live startet wirklich wieder
 
 - Behoben: Der Live-Kanal startete auf HAOS auch mit 0.9.1 nicht. Ursache (dank der neuen ffmpeg-Meldungen im Protokoll gefunden): Die Bilder kamen ohne Farbangaben bei ffmpeg an, und ffmpeg 7.1 konnte sie nach dem Hochladen auf die Grafikeinheit nicht mehr umrechnen. Sie werden jetzt vorher als BT.709 mit begrenztem Bereich gekennzeichnet. Vermutlich war das auch der Fehler in 0.9.0.

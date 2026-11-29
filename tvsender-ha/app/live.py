@@ -10,6 +10,7 @@ LEERLAUF_S nach dem letzten endet ffmpeg und der Ordner wird geleert.
 
 import logging
 import shutil
+import socket
 import threading as _threading
 import subprocess
 import threading
@@ -27,6 +28,7 @@ log = logging.getLogger("tv_sender.live")
 
 LEERLAUF_S = 120
 FPS = 25
+PUFFER = 32 * 2**20   # Socket-Puffer fuer die Bilder (je 12 MB)
 # Endet ffmpeg so frueh mit Fehler, war es ein Startfehler: vor dem naechsten Versuch warten
 STARTFEHLER_S = 15
 # Nach einem Start per Automation so lange laufen, auch wenn der Fernseher noch nicht abruft
@@ -144,21 +146,29 @@ class Live(Kanal):
         thema = self._thema()
         self._radio = ton = radio.Radio(self.stop)
         ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        server.settimeout(30)
+        bild_url = f"tcp://127.0.0.1:{server.getsockname()[1]}?recv_buffer_size={PUFFER}"
         befehl = ["ffmpeg", "-hide_banner", "-loglevel", "warning",
-                  *gpu.nv12_kodieren(radio.eingang(ton.port), radio.ausgabe()), *self.hls_ausgabe()]
+                  *gpu.nv12_kodieren(bild_url, radio.eingang(ton.port), radio.ausgabe()), *self.hls_ausgabe()]
         self.zustand["kodierung"] = "Grafikeinheit (h264_vaapi)" if gpu.vaapi() else "CPU (libx264)"
         log.info("Live: Strom startet, %s, Thema %s", self.zustand["kodierung"], thema.get("name"))
         log.debug("live: %s", " ".join(befehl))
         start = time.monotonic()
-        self._prozess = subprocess.Popen(befehl, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        self._prozess = subprocess.Popen(befehl, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
         threading.Thread(target=_ffmpeg_meldungen, args=(self._prozess.stderr,), name="live-ffmpeg-log",
                          daemon=True).start()
-        _pipe_vergroessern(self._prozess.stdin)
+        verbindung = None
         self.zustand["laeuft_seit"] = datetime.now().astimezone().isoformat(timespec="seconds")
         programm = mischer.Programm(self.szene, self._liview)
         bilder, neu_ab = 0, 0.0
         sicht = memoryview(programm.voll)
         try:
+            verbindung, _ = server.accept()  # ffmpeg verbindet sich beim Oeffnen der Eingaben
+            verbindung.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, PUFFER)
+            start = time.monotonic()
             while not self.stop.is_set() and self.aktiv():
                 jetzt = time.monotonic()
                 if jetzt >= neu_ab:  # neues Bild nur, wenn das Programm es verlangt (Video 40 ms, sonst bis 1 s)
@@ -174,19 +184,20 @@ class Live(Kanal):
                 if soll - bilder > 1:
                     self.zustand["verspaetet"] += soll - bilder - 1
                 for _ in range(max(1, min(soll - bilder, 2 * FPS))):
-                    self._prozess.stdin.write(sicht)
+                    verbindung.sendall(sicht)
                     bilder += 1
-                self._prozess.stdin.flush()
                 warten = start + bilder / FPS - time.monotonic()
                 if warten > 0:
                     time.sleep(warten)
-        except OSError as fehler:
+        except OSError as fehler:  # auch socket.timeout, wenn ffmpeg sich nicht verbindet
             log.error("Live: ffmpeg ausgestiegen: %s", fehler)
         finally:
-            try:
-                self._prozess.stdin.close()
-            except OSError:
-                pass
+            for s in (verbindung, server):
+                try:
+                    if s:
+                        s.close()
+                except OSError:
+                    pass
             try:
                 self._prozess.wait(10)
             except subprocess.TimeoutExpired:
@@ -204,15 +215,6 @@ class Live(Kanal):
         if code not in (0, None) and dauer < max(MIN_LAUF_S, STARTFEHLER_S) and not self.stop.is_set():
             log.error("Live: ffmpeg endet sofort mit Code %s", code)
             self.stop.wait(PAUSE_NACH_FEHLER_S)  # nicht im Sekundentakt neu starten
-
-
-def _pipe_vergroessern(stdin) -> None:
-    """Groesseren Pipe-Puffer (Linux), damit ein ganzes Bild (12 MB) seltener in Stuecken blockiert."""
-    try:
-        import fcntl
-        fcntl.fcntl(stdin.fileno(), 1031, 16 * 2**20)  # F_SETPIPE_SZ; ohne Recht bleibt es beim Standard
-    except (ImportError, OSError, ValueError):
-        pass
 
 
 def _ffmpeg_meldungen(stderr) -> None:
