@@ -86,6 +86,10 @@ class Verwaltung:
         self._entitaeten = (time.monotonic(), antwort)
         return antwort
 
+    def serien(self) -> list[dict]:
+        """Serien fuer die Video-Elemente im Ablauf (wie die Serienkanaele)."""
+        return [{"serie": k.gruppe, "titel": k.titel} for k in self.sender.kanaele() if hasattr(k, "gruppe")]
+
     def radio_suche(self, text: str) -> dict:
         """Sender im Radio-Browser suchen, die beliebtesten zuerst."""
         text = (text or "").strip()[:80]
@@ -111,8 +115,10 @@ class Verwaltung:
         """Das Live-Bild dieses Themas mit aktuellen Werten, verkleinert, als JPEG."""
         thema = self.themen.holen(tid)
         werte = _Werte([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
+        ablauf = thema.get("ablauf") or []
+        art = "hintergrund" if ablauf and ablauf[0].get("typ") == "vollbild" else "kamera"
         with self._szene_sperre:
-            bild = Szene(self.liview).zeichnen(datetime.now().astimezone(), thema, werte).resize(VORSCHAU)
+            bild = Szene(self.liview).zeichnen(datetime.now().astimezone(), thema, werte, art).resize(VORSCHAU)
         puffer = io.BytesIO()
         bild.save(puffer, "JPEG", quality=85)
         del bild

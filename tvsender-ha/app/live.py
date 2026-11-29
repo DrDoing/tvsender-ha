@@ -1,10 +1,11 @@
-"""Kanal "Live": tv_sender erzeugt das Bild selbst (bis 0.6.x setzte liview es zusammen).
+"""Kanal "Live": tvsender-ha erzeugt das Bild selbst.
 
-Szene (szene.py) zeichnet einmal pro Sekunde Hintergrund des Themas, Kamerabild
-und Balken mit Uhr und HA-Werten; ffmpeg laedt das Bild auf die Grafikeinheit,
-verdoppelt auf 25 fps und kodiert mit h264_vaapi (gpu.py), ohne Grafikeinheit
-mit libx264. Der Kanal rechnet nur, solange jemand zuschaut: der erste Abruf
-startet ihn, LEERLAUF_S nach dem letzten endet ffmpeg und der Ordner wird geleert.
+mischer.Programm setzt das ganze Bild (nv12) aus Balken (szene.py) und Mittelfeld
+(Kamerabild, Hintergrund, Videos, Ueberblendungen) nach dem Ablauf des Themas zusammen;
+ffmpeg stempelt die Bilder nach Uhr, fuellt auf 25 fps auf, laedt sie auf die Grafikeinheit
+und kodiert mit h264_vaapi (gpu.py), ohne Grafikeinheit mit libx264. Der Kanal rechnet nur,
+solange jemand zuschaut oder eine Automation ihn gestartet hat: der erste Abruf startet ihn,
+LEERLAUF_S nach dem letzten endet ffmpeg und der Ordner wird geleert.
 """
 
 import logging
@@ -16,7 +17,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import gpu, ha, radio
+from . import gpu, ha, mischer, radio
 from .ha import Werte
 from .kanal import MIN_LAUF_S, PAUSE_NACH_FEHLER_S, Kanal
 from .szene import Szene, speicher_freigeben
@@ -40,7 +41,8 @@ class Live(Kanal):
         self.szene = Szene(liview)
         self.werte = Werte(stop)
         self._zuletzt = float("-inf")
-        self.zustand: dict = {"laeuft_seit": None, "kodierung": None, "verspaetet": 0, "radio": None}
+        self.zustand: dict = {"laeuft_seit": None, "kodierung": None, "verspaetet": 0, "radio": None,
+                              "programm": None}
         self._radio: radio.Radio | None = None
         # Lauf per Automation: {"thema": id, "name": str, "seit": iso, "bis": monotonic|None,
         # "bis_text": iso|None, "schonfrist": monotonic}
@@ -140,33 +142,34 @@ class Live(Kanal):
         self._radio = ton = radio.Radio(self.stop)
         ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
         befehl = ["ffmpeg", "-hide_banner", "-loglevel", "warning",
-                  *gpu.ebene_kodieren(1, radio.eingang(ton.port), radio.ausgabe()), *self.hls_ausgabe()]
+                  *gpu.nv12_kodieren(radio.eingang(ton.port), radio.ausgabe()), *self.hls_ausgabe()]
         self.zustand["kodierung"] = "Grafikeinheit (h264_vaapi)" if gpu.vaapi() else "CPU (libx264)"
         log.info("Live: Strom startet, %s, Thema %s", self.zustand["kodierung"], thema.get("name"))
         log.debug("live: %s", " ".join(befehl))
         start = time.monotonic()
         self._prozess = subprocess.Popen(befehl, stdin=subprocess.PIPE)
+        _pipe_vergroessern(self._prozess.stdin)
         self.zustand["laeuft_seit"] = datetime.now().astimezone().isoformat(timespec="seconds")
-        bilder = 0
+        programm = mischer.Programm(self.szene, self._liview)
+        naechstes = time.monotonic()
         try:
             while not self.stop.is_set() and self.aktiv():
-                thema = self._thema()  # ein Themenwechsel wirkt in der naechsten Sekunde
+                thema = self._thema()  # ein Themenwechsel wirkt mit dem naechsten Bild
                 self.werte.beobachten([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
                 ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
                 self.zustand["radio"] = dict(ton.zustand)
-                bild = self.szene.bild(datetime.now().astimezone(), thema, self.werte)
-                # Bild n gehoert zur Sekunde n seit dem Start. Wer zu spaet kommt, schreibt das Bild
-                # mehrfach, damit das Bild nicht hinter dem Ton (der im Takt der Uhr laeuft) zurueckfaellt.
-                soll = int(time.monotonic() - start) + 1
-                if soll - bilder > 1:
-                    self.zustand["verspaetet"] += soll - bilder - 1
-                for _ in range(max(1, soll - bilder)):
-                    self._prozess.stdin.write(bild)
-                    bilder += 1
+                takt = programm.bild(datetime.now().astimezone(), thema, self.werte)
+                self.zustand["programm"] = dict(programm.zustand)
+                # Zeitstempel nach Uhr: ein verspaetetes Bild wird nicht nachgeholt, ffmpeg fuellt auf
+                self._prozess.stdin.write(memoryview(programm.voll))
                 self._prozess.stdin.flush()
-                warten = start + bilder - time.monotonic()
+                naechstes += takt
+                warten = naechstes - time.monotonic()
                 if warten > 0:
                     time.sleep(warten)
+                elif warten < -takt:
+                    self.zustand["verspaetet"] += 1
+                    naechstes = time.monotonic()
         except OSError as fehler:
             log.error("Live: ffmpeg ausgestiegen: %s", fehler)
         finally:
@@ -178,9 +181,10 @@ class Live(Kanal):
                 self._prozess.wait(10)
             except subprocess.TimeoutExpired:
                 self._prozess.kill()
+            programm.beenden()
             ton.beenden()
             self._radio = None
-            self.zustand.update(laeuft_seit=None, radio=None)
+            self.zustand.update(laeuft_seit=None, radio=None, programm=None)
             # Die Zwischenbilder (je 25 MB) nicht ueber den Leerlauf hinweg behalten
             self.szene = Szene(self._liview)
             speicher_freigeben()
@@ -190,3 +194,12 @@ class Live(Kanal):
         if code not in (0, None) and dauer < MIN_LAUF_S and not self.stop.is_set():
             log.error("Live: ffmpeg endet sofort mit Code %s", code)
             self.stop.wait(PAUSE_NACH_FEHLER_S)  # nicht im Sekundentakt neu starten
+
+
+def _pipe_vergroessern(stdin) -> None:
+    """Groesseren Pipe-Puffer (Linux), damit ein ganzes Bild (12 MB) seltener in Stuecken blockiert."""
+    try:
+        import fcntl
+        fcntl.fcntl(stdin.fileno(), 1031, 16 * 2**20)  # F_SETPIPE_SZ; ohne Recht bleibt es beim Standard
+    except (ImportError, OSError, ValueError):
+        pass

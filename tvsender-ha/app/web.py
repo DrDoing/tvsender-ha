@@ -172,6 +172,8 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                     return self._json(themen.liste())
                 if pfad == VERWALTUNG + "entitaeten":
                     return self._json(verwaltung.entitaeten())
+                if pfad == VERWALTUNG + "themen/serien":
+                    return self._json(verwaltung.serien())
                 treffer = THEMA.match(pfad)
                 if treffer and treffer.group(2) == "vorschau.jpg":
                     return self._antwort(verwaltung.vorschau(treffer.group(1)), "image/jpeg")

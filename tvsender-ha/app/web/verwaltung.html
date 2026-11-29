@@ -51,6 +51,9 @@
     <h3>Hintergrund</h3>
     <p><input type="file" id="datei" accept="image/*"> <span id="hhinweis" class="leise">wird auf 3840×2160 zugeschnitten</span></p>
     <p id="lagezeile" hidden><span id="lagetext"></span> <input type="range" id="lage" min="0" max="100" step="1"></p>
+    <h3>Ablauf <span class="leise">(läuft in Schleife; leer = nur Kamerabild)</span></h3>
+    <div class="zeilen" id="ablauf"></div>
+    <p><button id="ablaufplus">+ Element</button> Überblendung <input type="number" id="ueberblendung" min="0" max="10" step="0.5" style="width:5em"> s</p>
     <h3>Radio</h3>
     <p><span id="radioaktuell"></span></p>
     <p><input id="radiosuche" placeholder="Sender suchen, z. B. SWR3" size="26"> <button id="radiosuchen">Suchen</button>
@@ -97,6 +100,9 @@ async function stand() {
   $("stand").innerHTML = zeile("Version", esc(s.version)) + zeile("Grafikeinheit", janein(s.grafikeinheit)) +
     zeile("Live", s.live.aktiv ? "läuft seit " + esc(s.live.laeuft_seit) + ", " + esc(s.live.kodierung) : "aus (startet beim Abruf)") +
     zeile("Verspätete Bilder", esc(s.live.verspaetet)) +
+    (s.live.programm ? zeile("Ablauf", `${esc(s.live.programm.nr)}/${esc(s.live.programm.von)} ${esc(s.live.programm.abschnitt)}` +
+      (s.live.programm.blende ? " (Überblendung)" : "") +
+      (s.live.programm.video_stockt ? ` <span class="nein">Video stockte ${esc(s.live.programm.video_stockt)}×</span>` : "")) : "") +
     (s.live.radio ? zeile("Radio", s.live.radio.sender
       ? esc(s.live.radio.sender) + (s.live.radio.laeuft ? ' <span class="ja">empfängt</span>'
         : ' <span class="nein">' + esc(s.live.radio.fehler || "verbindet …") + "</span>")
@@ -163,9 +169,63 @@ function markieren(an = true) {
 }
 const verwerfen = () => !geaendert || confirm("Die Änderungen an diesem Thema sind nicht gespeichert. Verwerfen?");
 $("editor").addEventListener("input", ev => {
-  if (ev.target.matches("#ename, .wert input, #lautstaerke")) markieren();
+  if (ev.target.matches("#ename, .wert input, #lautstaerke, #ablauf select, #ablauf input, #ueberblendung")) markieren();
 });
 window.addEventListener("beforeunload", ev => { if (geaendert) { ev.preventDefault(); ev.returnValue = ""; } });
+
+// --- Ablauf ---------------------------------------------------------------------
+let serien = [];
+const AUSWAHL = {neueste: "neueste", heute: "von heute", gestern: "von gestern", favoriten: "Favoriten",
+                 sterne: "ab Sternen", zufall: "zufällig"};
+const optionen = (werte, gewaehlt) => Object.entries(werte)
+  .map(([w, t]) => `<option value="${esc(w)}"${w === gewaehlt ? " selected" : ""}>${esc(t)}</option>`).join("");
+
+function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
+  const z = document.createElement("div");
+  z.className = "wert ablauf";
+  const serienWahl = {alle: "alle Serien", ...Object.fromEntries(serien.map(s => [s.serie, s.titel]))};
+  z.innerHTML = `<select class="typ">${optionen({vollbild: "Vollbild", kamera: "Kamerabild", video: "Videos"}, e.typ)}</select>` +
+    `<span class="stand">Dauer <input class="dauer" type="number" min="0" max="3600" style="width:5em" value="${Number(e.dauer ?? 30)}"> s</span>` +
+    `<span class="vid"><select class="serie">${optionen(serienWahl, e.serie || "alle")}</select> ` +
+    `<select class="auswahl">${optionen(AUSWAHL, e.auswahl || "neueste")}</select> ` +
+    `<span class="sterne">ab <input class="nsterne" type="number" min="1" max="5" style="width:3.5em" value="${Number(e.sterne || 4)}"> ★</span> ` +
+    `Anzahl <input class="anzahl" type="number" min="1" max="20" style="width:4em" value="${Number(e.anzahl || 1)}"></span>` +
+    '<button data-z="hoch" title="nach oben">↑</button><button data-z="runter" title="nach unten">↓</button>' +
+    '<button data-z="weg" title="entfernen">✕</button>';
+  const zeigen = () => {
+    const video = z.querySelector(".typ").value === "video";
+    z.querySelector(".stand").hidden = video;
+    z.querySelector(".vid").hidden = !video;
+    z.querySelector(".sterne").hidden = z.querySelector(".auswahl").value !== "sterne";
+  };
+  z.querySelector(".typ").onchange = zeigen;
+  z.querySelector(".auswahl").onchange = zeigen;
+  zeigen();
+  $("ablauf").append(z);
+}
+
+function ablaufLesen() {
+  return [...$("ablauf").children].map(z => {
+    const typ = z.querySelector(".typ").value;
+    if (typ !== "video") return {typ, dauer: Number(z.querySelector(".dauer").value)};
+    return {typ, serie: z.querySelector(".serie").value, auswahl: z.querySelector(".auswahl").value,
+            anzahl: Number(z.querySelector(".anzahl").value), sterne: Number(z.querySelector(".nsterne").value)};
+  });
+}
+
+$("ablaufplus").onclick = () => { ablaufZeile(); markieren(); };
+$("ablauf").onclick = ev => {
+  const z = ev.target.closest(".ablauf"), was = ev.target.dataset.z;
+  if (!z || !was) return;
+  if (was === "weg") z.remove();
+  if (was === "hoch" && z.previousElementSibling) z.previousElementSibling.before(z);
+  if (was === "runter" && z.nextElementSibling) z.nextElementSibling.after(z);
+  markieren();
+};
+
+async function serienLaden() {
+  try { serien = await (await fetch("verwaltung/themen/serien")).json(); } catch { serien = []; }
+}
 
 // --- Radio --------------------------------------------------------------------
 function radioZeigen() {
@@ -309,6 +369,9 @@ function oeffnen(id) {
     $(seite).innerHTML = "";
     (t[seite] || []).forEach(w => wertZeile(seite, w));
   }
+  $("ablauf").innerHTML = "";
+  (t.ablauf || []).forEach(e => ablaufZeile(e));
+  $("ueberblendung").value = t.ueberblendung_s ?? 2;
   radio = t.radio || null;
   $("lautstaerke").value = t.lautstaerke ?? 50;
   $("radioliste").innerHTML = ""; $("radiosuche").value = "";
@@ -328,7 +391,8 @@ $("schliessen").onclick = schliessen;
 $("speichern").onclick = async () => {
   try {
     await post(`verwaltung/themen/${offen}`, {name: $("ename").value, oben: werteLesen("oben"), unten: werteLesen("unten"),
-                                              radio, lautstaerke: Number($("lautstaerke").value)});
+                                              radio, lautstaerke: Number($("lautstaerke").value),
+                                              ablauf: ablaufLesen(), ueberblendung_s: Number($("ueberblendung").value)});
     markieren(false);
     melden("emeldung", "gespeichert");
     await themenLaden(); vorschauNeu(); stand();
@@ -369,7 +433,7 @@ $("datei").onchange = async () => {
 };
 
 stand();
-themenLaden();
+serienLaden().then(themenLaden);
 entitaetenLaden();
 setInterval(stand, 10000);
 </script>

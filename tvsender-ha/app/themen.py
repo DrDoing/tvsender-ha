@@ -6,7 +6,9 @@ Ablage unter /data (bleibt bei Updates erhalten, ist im HA-Backup):
   /data/themen/<id>/hintergrund.jpg  daraus 3840x2160, Ausschnitt nach "lage" (0..1)
 
 Ein Thema: {"name", "hintergrund", "original", "lage", "oben": [[name, entitaet]],
-"unten": [...], "radio": {"name", "url", ...} oder null, "lautstaerke": 0..100}.
+"unten": [...], "radio": {"name", "url", ...} oder null, "lautstaerke": 0..100,
+"ablauf": [{"typ": "vollbild"|"kamera", "dauer": s} | {"typ": "video", "serie", "auswahl", "anzahl", "sterne"}],
+"ueberblendung_s": s}. Ohne Ablauf zeigt Live dauerhaft das Kamerabild (mischer.py).
 Oben passen hoechstens 2 Werte in den Balken, unten 6.
 
 Beim ersten Start entsteht das Thema "standard": Hintergrund ist hintergrund.jpg
@@ -38,6 +40,8 @@ HINTERGRUND = "hintergrund.jpg"
 ORIGINAL = "original.jpg"
 LAUTSTAERKE = 50
 RADIO_FELDER = ("name", "url", "codec", "bitrate", "land", "favicon", "uuid")
+ABLAUF_MAX = 20
+SERIE_MUSTER = re.compile(r"^[a-z0-9-]{1,60}$")
 
 
 class ThemenFehler(ValueError):
@@ -85,6 +89,7 @@ class Themen:
                 eintrag = {"id": tid, "name": thema.get("name", tid), "lage": thema.get("lage", 0.5),
                            "oben": thema.get("oben", []), "unten": thema.get("unten", []),
                            "radio": thema.get("radio"), "lautstaerke": thema.get("lautstaerke", LAUTSTAERKE),
+                           "ablauf": thema.get("ablauf", []), "ueberblendung_s": thema.get("ueberblendung_s", 2.0),
                            "hintergrund": bool(self._mit_pfad(tid)["hintergrund_pfad"]),
                            "format": self._format(tid, thema)}
                 themen.append(eintrag)
@@ -143,6 +148,13 @@ class Themen:
                     neu[seite] = _werte(daten[seite], seite, grenze)
             if "radio" in daten:
                 neu["radio"] = _radio(daten["radio"])
+            if "ablauf" in daten:
+                neu["ablauf"] = _ablauf(daten["ablauf"])
+            if "ueberblendung_s" in daten:
+                try:
+                    neu["ueberblendung_s"] = round(max(0.0, min(10.0, float(daten["ueberblendung_s"]))), 1)
+                except (TypeError, ValueError):
+                    raise ThemenFehler("Überblendung muss eine Zahl von 0 bis 10 sein") from None
             if "lautstaerke" in daten:
                 try:
                     neu["lautstaerke"] = max(0, min(100, int(daten["lautstaerke"])))
@@ -294,6 +306,36 @@ def _werte(liste, seite: str, grenze: int) -> list:
     if len(werte) > grenze:
         raise ThemenFehler(f"Werte {seite}: höchstens {grenze}")
     return werte
+
+
+def _ablauf(liste) -> list:
+    from .quelle import AUSWAHL  # spaet, damit themen.py ohne quelle.py testbar bleibt
+    if not isinstance(liste, list):
+        raise ThemenFehler("Ablauf: Liste erwartet")
+    if len(liste) > ABLAUF_MAX:
+        raise ThemenFehler(f"Ablauf: höchstens {ABLAUF_MAX} Elemente")
+    ablauf = []
+    for nr, e in enumerate(liste, 1):
+        if not isinstance(e, dict) or e.get("typ") not in ("vollbild", "kamera", "video"):
+            raise ThemenFehler(f"Ablauf, Element {nr}: Typ vollbild, kamera oder video erwartet")
+        try:
+            if e["typ"] in ("vollbild", "kamera"):
+                ablauf.append({"typ": e["typ"], "dauer": max(0, min(3600, int(e.get("dauer") or 0)))})
+                continue
+            serie = str(e.get("serie") or "alle")
+            auswahl = str(e.get("auswahl") or "neueste")
+            if serie != "alle" and not SERIE_MUSTER.match(serie):
+                raise ThemenFehler(f"Ablauf, Element {nr}: unbekannte Serie {serie!r}")
+            if auswahl not in AUSWAHL:
+                raise ThemenFehler(f"Ablauf, Element {nr}: Auswahl {', '.join(AUSWAHL)}")
+            ablauf.append({"typ": "video", "serie": serie, "auswahl": auswahl,
+                           "anzahl": max(1, min(20, int(e.get("anzahl") or 1))),
+                           "sterne": max(1, min(5, int(e.get("sterne") or 1)))})
+        except ThemenFehler:
+            raise
+        except (TypeError, ValueError):
+            raise ThemenFehler(f"Ablauf, Element {nr}: Zahl erwartet") from None
+    return ablauf
 
 
 def _radio(radio) -> dict | None:

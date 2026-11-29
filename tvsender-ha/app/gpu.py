@@ -65,6 +65,20 @@ def ebene_kodieren(eingang_fps: int, ton_eingang: list[str] | None = None,
     return [*eingang, "-vf", f"{farbe},format=yuv420p,fps={FPS}", *_encoder_x264(), *ton]
 
 
+def nv12_kodieren(ton_eingang: list[str], ton_ausgabe: list[str]) -> list[str]:
+    """ffmpeg-Argumente: ganze Bilder (nv12, 3840x2160) von stdin, Zeitstempel nach Uhr, auf 25 fps kodiert.
+
+    mischer.py schickt Bilder nur, wenn sich etwas aendert (25/s bei Video, 12,5/s bei Ueberblendungen,
+    sonst einmal pro Sekunde); fps=25 fuellt auf, erst nach dem Hochladen auf die Grafikeinheit.
+    """
+    eingang = ["-use_wallclock_as_timestamps", "1", "-f", "rawvideo", "-pix_fmt", "nv12",
+               "-s", f"{BREITE}x{HOEHE}", "-i", "pipe:0", *ton_eingang]
+    ton = ["-map", "0:v", "-map", "1:a", *ton_ausgabe]
+    if vaapi():
+        return [*_hw_init(), *eingang, "-vf", f"fps={FPS},hwupload", *_encoder_vaapi(), *ton]
+    return [*eingang, "-vf", f"fps={FPS},format=yuv420p", *_encoder_x264(), *ton]
+
+
 def _hw_init() -> list[str]:
     return ["-init_hw_device", f"vaapi=va:{GERAET}", "-filter_hw_device", "va"]
 

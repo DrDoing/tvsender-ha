@@ -1,0 +1,319 @@
+"""Der Ablauf des Live-Kanals: Python setzt das ganze Bild (nv12, 3840x2160) zusammen.
+
+Ein Thema kann einen Ablauf haben, der in Schleife laeuft:
+  {"typ": "vollbild", "dauer": s}   nur der Hintergrund, auch in den Balken
+  {"typ": "kamera", "dauer": s}     Kamerabild von liview im Mittelfeld
+  {"typ": "video", "serie": "alle" | <Serie>, "auswahl": neueste|heute|gestern|favoriten|sterne|zufall,
+   "anzahl": n, "sterne": n}         Videos von liview, ganz (2772x1560) mit dem Hintergrund links und rechts
+Ohne Ablauf zeigt der Kanal dauerhaft das Kamerabild. Zwischen zwei Abschnitten wird ueberblendet
+(Mittelfeld, und die Balken, wenn ein Vollbild beteiligt ist), Vorgabe 2 s.
+
+Die Balken kommen fertig aus szene.py und werden nur bei Aenderung eingesetzt, das Mittelfeld je Bild.
+Videos dekodiert ein eigenes ffmpeg (auf der Grafikeinheit: vaapi, scale_vaapi, hwdownload) zu rohem nv12.
+Bild() liefert, wie lange das Bild gilt: 1/25 s bei Video, 2/25 s bei Ueberblendungen, 1 s bei Standbildern;
+der Live-ffmpeg stempelt die Bilder nach Uhr und fuellt mit fps=25 auf (Machbarkeitsprobe 29.11.2026).
+"""
+
+import logging
+import queue
+import subprocess
+import threading
+import time
+
+import numpy as np
+
+from . import gpu, quelle
+from .sender import gruppe
+from .szene import BALKEN, BREITE, HOEHE, MITTE
+
+log = logging.getLogger("tv_sender.mischer")
+
+MH = MITTE[1] - MITTE[0]               # Mittelfeld 1560
+VW, VX = 2772, 534                     # Video ganz mit Rand, gerade Werte fuer nv12
+FPS = 25
+TAKT_VIDEO, TAKT_BLENDE, TAKT_STEHEND = 1 / FPS, 2 / FPS, 1.0
+TYPEN = ("vollbild", "kamera", "video")
+UEBERBLENDUNG_S = 2.0
+VIDEO_PUFFER = 4                       # dekodierte Bilder auf Vorrat
+
+
+# --- Bilder ---------------------------------------------------------------------
+
+def nv12(bild) -> np.ndarray:
+    """PIL-Bild (RGB) -> nv12, BT.709, begrenzter Bereich (wie der Encoder erwartet). In Streifen, spart Speicher."""
+    a = np.asarray(bild.convert("RGB"))
+    h, w, _ = a.shape
+    y = np.empty((h, w), np.uint8)
+    uv = np.empty((h // 2, w), np.uint8)
+    for z in range(0, h, 240):
+        s = a[z:z + 240].astype(np.float32)
+        r, g, b = s[..., 0], s[..., 1], s[..., 2]
+        y[z:z + 240] = (16.5 + 0.1826 * r + 0.6142 * g + 0.0620 * b).clip(0, 255)
+        k = s.reshape(s.shape[0] // 2, 2, w // 2, 2, 3).mean(axis=(1, 3))   # 2x2 gemittelt
+        r, g, b = k[..., 0], k[..., 1], k[..., 2]
+        zeilen = uv[z // 2:(z + 240) // 2]
+        zeilen[:, 0::2] = (128.5 - 0.1006 * r - 0.3386 * g + 0.4392 * b).clip(0, 255)
+        zeilen[:, 1::2] = (128.5 + 0.4392 * r - 0.3989 * g - 0.0403 * b).clip(0, 255)
+    return np.concatenate([y.ravel(), uv.ravel()])
+
+
+class Mischer:
+    """Ueberblendung zweier gleich grosser nv12-Bilder mit festen Puffern (keine Zwischenkopien)."""
+
+    def __init__(self, groesse: int):
+        self.t1 = np.empty(groesse, np.uint16)
+        self.t2 = np.empty(groesse, np.uint16)
+        self.aus = np.empty(groesse, np.uint8)
+
+    def __call__(self, a: np.ndarray, b: np.ndarray, t: float) -> np.ndarray:
+        w = max(0, min(256, int(t * 256)))
+        np.multiply(a, 256 - w, out=self.t1, dtype=np.uint16)
+        np.multiply(b, w, out=self.t2, dtype=np.uint16)
+        np.add(self.t1, self.t2, out=self.t1)
+        np.right_shift(self.t1, 8, out=self.t1)
+        np.copyto(self.aus, self.t1, casting="unsafe")
+        return self.aus
+
+
+# --- Abschnitte -----------------------------------------------------------------
+
+class Stand:
+    """Vollbild (nur Hintergrund) oder Kamerabild, fuer eine Dauer (0 = ohne Ende)."""
+
+    bewegt = False
+
+    def __init__(self, programm, art: str, dauer: float):
+        self.programm, self.art, self.dauer = programm, art, max(0.0, float(dauer or 0))
+        self.balken_t = 0.0 if art == "vollbild" else 1.0
+        self.name = "Vollbild" if art == "vollbild" else "Kamerabild"
+        self.seit = time.monotonic()
+
+    def starten(self) -> None:
+        self.seit = time.monotonic()
+
+    def fertig(self) -> bool:
+        return self.dauer > 0 and time.monotonic() - self.seit >= self.dauer
+
+    def mitte(self, thema: dict, schritte: int = 1) -> np.ndarray:
+        return self.programm.nv12_aus(self.programm.szene.mitte(thema, "kamera" if self.art == "kamera"
+                                                                 else "hintergrund"))
+
+    def beenden(self) -> None:
+        pass
+
+
+class VideoAbschnitt:
+    """Ein liview-Video im Mittelfeld, bis es zu Ende ist; ein eigenes ffmpeg dekodiert es zu nv12."""
+
+    bewegt = True
+    balken_t = 1.0
+
+    def __init__(self, programm, video: quelle.Video):
+        self.programm, self.video = programm, video
+        self.name = f"Video {video.pfad.stem}"
+        self._prozess: subprocess.Popen | None = None
+        self._bilder: queue.Queue = queue.Queue(VIDEO_PUFFER)
+        self._ende = threading.Event()
+        self._basis: np.ndarray | None = None
+        self._gezeigt = 0
+
+    def starten(self) -> None:
+        threading.Thread(target=self._lesen, name="video-dekoder", daemon=True).start()
+
+    def fertig(self) -> bool:
+        return self._ende.is_set() and self._bilder.empty()
+
+    def mitte(self, thema: dict, schritte: int = 1) -> np.ndarray:
+        if self._basis is None:  # Hintergrund-Mittelfeld, das Video kommt in die Mitte
+            self._basis = self.programm.nv12_aus(self.programm.szene.mitte(thema, "hintergrund")).copy()
+        roh = None
+        for _ in range(schritte):
+            try:
+                roh = self._bilder.get_nowait()
+            except queue.Empty:
+                break
+        if roh is None:
+            if self._gezeigt and not self._ende.is_set():
+                self.programm.zustand["video_stockt"] += 1
+            return self._basis
+        f = np.frombuffer(roh, np.uint8)
+        y = self._basis[:BREITE * MH].reshape(MH, BREITE)
+        uv = self._basis[BREITE * MH:].reshape(MH // 2, BREITE)
+        y[:, VX:VX + VW] = f[:VW * MH].reshape(MH, VW)
+        uv[:, VX:VX + VW] = f[VW * MH:].reshape(MH // 2, VW)
+        self._gezeigt += 1
+        return self._basis
+
+    def beenden(self) -> None:
+        self._ende.set()
+        prozess = self._prozess
+        if prozess and prozess.poll() is None:
+            prozess.kill()
+
+    def _lesen(self) -> None:
+        groesse = VW * MH * 3 // 2
+        for vaapi in ([True, False] if gpu.vaapi() else [False]):
+            if self._ende.is_set():
+                return
+            gelesen_gesamt = self._dekodieren(vaapi, groesse)
+            if gelesen_gesamt or self._ende.is_set():
+                break
+            log.warning("%s: Dekodieren %s ergab kein Bild", self.video.pfad.name, "mit vaapi" if vaapi else "")
+        self._ende.set()
+
+    def _dekodieren(self, vaapi: bool, groesse: int) -> int:
+        if vaapi:
+            befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-hwaccel", "vaapi",
+                      "-hwaccel_device", gpu.GERAET, "-hwaccel_output_format", "vaapi", "-i", str(self.video.pfad),
+                      "-an", "-vf", f"scale_vaapi=w={VW}:h={MH}:format=nv12,hwdownload,format=nv12,fps={FPS}",
+                      "-f", "rawvideo", "pipe:1"]
+        else:
+            befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(self.video.pfad),
+                      "-an", "-vf", f"scale={VW}:{MH},fps={FPS},format=nv12", "-f", "rawvideo", "pipe:1"]
+        try:
+            self._prozess = subprocess.Popen(befehl, stdout=subprocess.PIPE, bufsize=0)
+        except OSError as fehler:
+            log.error("Video-Dekoder: %s", fehler)
+            return 0
+        anzahl = 0
+        while not self._ende.is_set():
+            puffer = bytearray(groesse)
+            sicht, gelesen = memoryview(puffer), 0
+            while gelesen < groesse:
+                k = self._prozess.stdout.readinto(sicht[gelesen:])
+                if not k:
+                    break
+                gelesen += k
+            if gelesen < groesse:
+                break
+            while not self._ende.is_set():
+                try:
+                    self._bilder.put(puffer, timeout=0.5)
+                    break
+                except queue.Full:
+                    continue
+            anzahl += 1
+        if self._prozess.poll() is None:
+            self._prozess.kill()
+        self._prozess.wait()
+        return anzahl
+
+
+# --- Programm -------------------------------------------------------------------
+
+class Programm:
+    """Spielt den Ablauf des Themas ab und haelt das ganze Bild (nv12) bereit."""
+
+    def __init__(self, szene, liview):
+        self.szene = szene
+        self.liview = liview
+        self.voll = np.empty(BREITE * HOEHE * 3 // 2, np.uint8)
+        self._y = self.voll[:BREITE * HOEHE].reshape(HOEHE, BREITE)
+        self._uv = self.voll[BREITE * HOEHE:].reshape(HOEHE // 2, BREITE)
+        self._mische_mitte = Mischer(BREITE * MH * 3 // 2)
+        self._mische_balken = Mischer(BREITE * 2 * BALKEN * 3 // 2)
+        self._nv12: dict = {}
+        self._abschnitte: list = []
+        self._i = -1
+        self._akt = None
+        self._blende: dict | None = None
+        self._ablauf_schluessel = None
+        self._letzte_mitte: np.ndarray | None = None
+        self._balken_gesetzt = None
+        self.zustand: dict = {"abschnitt": None, "nr": 0, "von": 0, "video_stockt": 0, "blende": False}
+
+    # Bilder nur bei neuem Schluessel nach nv12 umrechnen
+    def nv12_aus(self, schluessel_bild: tuple) -> np.ndarray:
+        schluessel, bild = schluessel_bild
+        alt = self._nv12.get(schluessel[0])
+        if alt is None or alt[0] != schluessel:
+            alt = (schluessel, nv12(bild))
+            self._nv12[schluessel[0]] = alt
+        return alt[1]
+
+    def beenden(self) -> None:
+        if self._akt:
+            self._akt.beenden()
+
+    def bild(self, jetzt, thema: dict, werte) -> float:
+        """Das ganze Bild fuer jetzt nach self.voll schreiben; liefert, wie lange es gilt (s)."""
+        ablauf = thema.get("ablauf") or []
+        ueber = float(thema.get("ueberblendung_s", UEBERBLENDUNG_S) or 0)
+        schluessel = (thema.get("id"), repr(ablauf), ueber)
+        if schluessel != self._ablauf_schluessel:  # anderes Thema oder Ablauf geaendert: neu beginnen
+            self._ablauf_schluessel = schluessel
+            self._abschnitte, self._i = [], -1
+            self._wechseln(ablauf, ueber)
+        elif self._akt is None or self._akt.fertig():
+            self._wechseln(ablauf, ueber)
+
+        blende = self._blende
+        t = 1.0
+        if blende:
+            t = (time.monotonic() - blende["seit"]) / blende["dauer"] if blende["dauer"] > 0 else 1.0
+            if t >= 1:
+                self._blende = blende = None
+                t = 1.0
+        akt = self._akt
+        mitte = akt.mitte(thema, 2 if (blende and akt.bewegt) else 1)
+        if blende:
+            mitte = self._mische_mitte(blende["mitte"], mitte, t)
+        self._letzte_mitte = mitte
+        self._y[MITTE[0]:MITTE[1]] = mitte[:BREITE * MH].reshape(MH, BREITE)
+        self._uv[MITTE[0] // 2:MITTE[1] // 2] = mitte[BREITE * MH:].reshape(MH // 2, BREITE)
+
+        bt = akt.balken_t if not blende else blende["balken_t"] + (akt.balken_t - blende["balken_t"]) * t
+        fertig = self.nv12_aus(self.szene.balken(jetzt, thema, werte)) if bt > 0 else None
+        leer = self.nv12_aus(self.szene.balken_leer(thema)) if bt < 1 else None
+        balken = fertig if bt >= 1 else leer if bt <= 0 else self._mische_balken(leer, fertig, bt)
+        kennung = (id(balken), self._nv12.get("balken", (None,))[0], bt)
+        if kennung != self._balken_gesetzt or 0 < bt < 1:
+            self._balken_setzen(balken)
+            self._balken_gesetzt = kennung
+
+        self.zustand["blende"] = bool(blende)
+        if blende:
+            return TAKT_BLENDE
+        return TAKT_VIDEO if akt.bewegt else TAKT_STEHEND
+
+    def _wechseln(self, ablauf: list, ueber: float) -> None:
+        vorher = self._akt
+        self._i += 1
+        if self._i >= len(self._abschnitte):
+            self._abschnitte, self._i = self._aufbauen(ablauf), 0
+        self._akt = self._abschnitte[self._i]
+        self._akt.starten()
+        if vorher is not None:
+            vorher.beenden()
+            if self._letzte_mitte is not None and ueber > 0:
+                self._blende = {"mitte": self._letzte_mitte.copy(), "balken_t": vorher.balken_t,
+                                "seit": time.monotonic(), "dauer": ueber}
+        self.zustand.update(abschnitt=self._akt.name, nr=self._i + 1, von=len(self._abschnitte))
+        log.info("Live: %s (%d/%d)", self._akt.name, self._i + 1, len(self._abschnitte))
+
+    def _aufbauen(self, ablauf: list) -> list:
+        """Die Abschnitte einer Runde; Videos werden je Runde neu ausgewaehlt (neue Videos kommen dazu)."""
+        abschnitte = []
+        for element in ablauf:
+            typ = element.get("typ")
+            if typ in ("vollbild", "kamera"):
+                abschnitte.append(Stand(self, typ, element.get("dauer", 0)))
+            elif typ == "video":
+                serie = element.get("serie") or "alle"
+                passt = None if serie == "alle" else (lambda s, g=serie: gruppe(s) == g)
+                try:
+                    videos = quelle.fuer_ablauf(self.liview, passt, element.get("auswahl", "neueste"),
+                                                int(element.get("anzahl", 1)), int(element.get("sterne", 0)))
+                except Exception:  # noqa: BLE001 - ohne Videos geht es mit dem naechsten Element weiter
+                    log.exception("Videos fuer den Ablauf nicht lesbar")
+                    videos = []
+                abschnitte += [VideoAbschnitt(self, v) for v in videos]
+        if not abschnitte:  # kein Ablauf oder keine passenden Videos: Kamerabild
+            abschnitte = [Stand(self, "kamera", 0 if not ablauf else 60)]
+        return abschnitte
+
+    def _balken_setzen(self, balken: np.ndarray) -> None:
+        by = balken[:BREITE * 2 * BALKEN].reshape(2 * BALKEN, BREITE)
+        buv = balken[BREITE * 2 * BALKEN:].reshape(BALKEN, BREITE)
+        self._y[:BALKEN], self._y[HOEHE - BALKEN:] = by[:BALKEN], by[BALKEN:]
+        self._uv[:BALKEN // 2], self._uv[(HOEHE - BALKEN) // 2:] = buv[:BALKEN // 2], buv[BALKEN // 2:]

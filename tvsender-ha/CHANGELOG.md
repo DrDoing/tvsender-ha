@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 – Ablauf mit Videos und Überblendungen
+
+- Ein Thema kann einen **Ablauf** haben, der in Schleife läuft: *Vollbild* (nur das Hintergrundbild, für eine Dauer), *Kamerabild* (für eine Dauer) und *Videos* aus liview-ha (eine Serie oder alle; neueste, von heute, von gestern, Favoriten, ab n Sternen oder zufällig; Anzahl). Zwischen den Abschnitten wird weich überblendet (Vorgabe 2 s, einstellbar, 0 = Schnitt), beim Vollbild auch die Balken. Ohne Ablauf zeigt Live wie bisher das Kamerabild.
+- Videos erscheinen ganz (2772×1560) mit dem Hintergrund des Themas links und rechts; die Grafikeinheit dekodiert und verkleinert sie. Die Videos werden je Runde neu ausgewählt, neue kommen also dazu.
+- Neue Bauweise des Live-Bilds: Die App setzt das ganze Bild zusammen (Balken nur bei Änderung, Mittelfeld je Bild) und schickt es nur, wenn sich etwas ändert: 25 Bilder/s bei Videos, 12,5 bei Überblendungen, sonst einmal pro Sekunde. ffmpeg stempelt nach Uhr und füllt auf 25 Bilder/s auf. Bild und Ton bleiben dadurch im Gleichlauf.
+- Verwaltung: Ablauf im Themen-Editor (Typ, Dauer bzw. Serie/Auswahl/Anzahl, Reihenfolge, Überblendung), im Stand der laufende Abschnitt.
+- Neu im Image: python3-numpy.
+
 ## 0.8.3 – Steuerung aus Automationen, weniger Arbeitsspeicher
 
 - Steuerung für Automationen (nur aus dem Netz von Home Assistant): `POST /steuerung/start` mit Thema (nur für diesen Lauf) und Dauer in Minuten startet Live sofort, `POST /steuerung/stop` beendet, `GET /steuerung/status` zeigt den Stand. Am Ende eines Laufs (Dauer, Stop oder niemand schaut mehr) sendet tvsender-ha das Ereignis `tvsender_ha_live_ende`, z. B. um den Fernseher in den Kunst-Modus zu schalten. Beispiele in der README.
