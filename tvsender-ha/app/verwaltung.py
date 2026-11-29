@@ -1,10 +1,13 @@
 """Daten fuer die Verwaltungsseite (HA-Ingress): Stand, Themen, Grafikeinheit, Protokoll."""
 
 import io
+import json
 import logging
 import os
 import threading
 import time
+import urllib.parse
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -15,6 +18,8 @@ from .szene import Szene
 log = logging.getLogger("tv_sender.verwaltung")
 
 ENTITAETEN_S = 60
+# Senderverzeichnis radio-browser.info (frei, ohne Anmeldung); "all." verteilt auf die Spiegel.
+RADIO_BROWSER = "https://all.api.radio-browser.info/json/stations/search"
 VORSCHAU = (960, 540)
 
 
@@ -64,9 +69,33 @@ class Verwaltung:
         except Exception as fehler:  # noqa: BLE001 - die Seite zeigt den Hinweis
             log.warning("Entitaeten nicht lesbar: %s", fehler)
             return {"entitaeten": [], "hinweis": f"Home Assistant antwortet nicht: {fehler}"}
+        for w in [e for e in liste if e["id"].startswith("weather.")]:  # Tagesvorhersagen dazu
+            liste += [{"id": f"{w['id']}#{tag}", "name": f"{w['name']} – {text}", "einheit": "°"}
+                      for tag, (_, text) in ha.VORHERSAGEN.items()]
         antwort = {"entitaeten": sorted(liste, key=lambda e: e["id"]), "hinweis": ""}
         self._entitaeten = (time.monotonic(), antwort)
         return antwort
+
+    def radio_suche(self, text: str) -> dict:
+        """Sender im Radio-Browser suchen, die beliebtesten zuerst."""
+        text = (text or "").strip()[:80]
+        if len(text) < 2:
+            return {"sender": [], "hinweis": "Mindestens zwei Zeichen eingeben"}
+        abfrage = urllib.parse.urlencode({"name": text, "limit": 30, "hidebroken": "true",
+                                          "order": "clickcount", "reverse": "true"})
+        kennung = f"tvsender-ha/{os.environ.get('TV_SENDER_VERSION', '?')}"
+        try:
+            anfrage = urllib.request.Request(f"{RADIO_BROWSER}?{abfrage}", headers={"User-Agent": kennung})
+            with urllib.request.urlopen(anfrage, timeout=15) as antwort:
+                liste = json.load(antwort)
+        except Exception as fehler:  # noqa: BLE001 - die Seite zeigt den Hinweis
+            log.warning("Radio-Browser nicht erreichbar: %s", fehler)
+            return {"sender": [], "hinweis": f"Radio-Browser nicht erreichbar: {fehler}"}
+        sender = [{"name": s.get("name", "").strip(), "url": s.get("url_resolved") or s.get("url"),
+                   "codec": s.get("codec", ""), "bitrate": s.get("bitrate", 0), "land": s.get("countrycode", ""),
+                   "favicon": s.get("favicon", ""), "uuid": s.get("stationuuid", "")}
+                  for s in liste if (s.get("url_resolved") or s.get("url", "")).startswith(("http://", "https://"))]
+        return {"sender": sender, "hinweis": "" if sender else "Nichts gefunden"}
 
     def vorschau(self, tid: str) -> bytes:
         """Das Live-Bild dieses Themas mit aktuellen Werten, verkleinert, als JPEG."""
@@ -89,7 +118,7 @@ class _Werte:
             return
         for e in entitaeten:
             try:
-                self.daten[ha.entitaet(e)] = ha.zustand(ha.entitaet(e))
+                self.daten[ha.entitaet(e)] = ha.wert(e)
             except Exception:  # noqa: BLE001 - Wert bleibt dann "–"
                 self.daten[ha.entitaet(e)] = None
 

@@ -15,7 +15,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import gpu
+from . import gpu, radio
 from .ha import Werte
 from .kanal import MIN_LAUF_S, PAUSE_NACH_FEHLER_S, Kanal
 from .szene import Szene
@@ -32,10 +32,12 @@ class Live(Kanal):
     def __init__(self, hls_root: Path, stop: threading.Event, liview: Path, themen: Themen):
         super().__init__("live", hls_root, stop)
         self.themen = themen
+        self._liview = liview
         self.szene = Szene(liview)
         self.werte = Werte(stop)
         self._zuletzt = float("-inf")
-        self.zustand: dict = {"laeuft_seit": None, "kodierung": None, "verspaetet": 0}
+        self.zustand: dict = {"laeuft_seit": None, "kodierung": None, "verspaetet": 0, "radio": None}
+        self._radio: radio.Radio | None = None
 
     def benutzt(self) -> None:
         self._zuletzt = time.monotonic()
@@ -57,28 +59,36 @@ class Live(Kanal):
 
     def _senden(self) -> None:
         thema = self.themen.aktiv()
-        self.werte.beobachten([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
-        befehl = ["ffmpeg", "-hide_banner", "-loglevel", "warning", *gpu.ebene_kodieren(1), *self.hls_ausgabe()]
+        self._radio = ton = radio.Radio(self.stop)
+        ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
+        befehl = ["ffmpeg", "-hide_banner", "-loglevel", "warning",
+                  *gpu.ebene_kodieren(1, radio.eingang(ton.port), radio.ausgabe()), *self.hls_ausgabe()]
         self.zustand["kodierung"] = "Grafikeinheit (h264_vaapi)" if gpu.vaapi() else "CPU (libx264)"
         log.info("Live: Strom startet, %s, Thema %s", self.zustand["kodierung"], thema.get("name"))
         log.debug("live: %s", " ".join(befehl))
         start = time.monotonic()
         self._prozess = subprocess.Popen(befehl, stdin=subprocess.PIPE)
         self.zustand["laeuft_seit"] = datetime.now().astimezone().isoformat(timespec="seconds")
-        naechste = int(time.time()) + 1
+        bilder = 0
         try:
             while not self.stop.is_set() and self.aktiv():
                 thema = self.themen.aktiv()  # ein Themenwechsel wirkt in der naechsten Sekunde
                 self.werte.beobachten([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
-                self._prozess.stdin.write(self.szene.bild(datetime.now().astimezone(), thema, self.werte))
+                ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
+                self.zustand["radio"] = dict(ton.zustand)
+                bild = self.szene.bild(datetime.now().astimezone(), thema, self.werte)
+                # Bild n gehoert zur Sekunde n seit dem Start. Wer zu spaet kommt, schreibt das Bild
+                # mehrfach, damit das Bild nicht hinter dem Ton (der im Takt der Uhr laeuft) zurueckfaellt.
+                soll = int(time.monotonic() - start) + 1
+                if soll - bilder > 1:
+                    self.zustand["verspaetet"] += soll - bilder - 1
+                for _ in range(max(1, soll - bilder)):
+                    self._prozess.stdin.write(bild)
+                    bilder += 1
                 self._prozess.stdin.flush()
-                warten = naechste - time.time()
+                warten = start + bilder - time.monotonic()
                 if warten > 0:
                     time.sleep(warten)
-                    naechste += 1
-                else:  # zu langsam: nicht aufholen, im Takt der Uhr neu ansetzen
-                    self.zustand["verspaetet"] += 1
-                    naechste = int(time.time()) + 1
         except OSError as fehler:
             log.error("Live: ffmpeg ausgestiegen: %s", fehler)
         finally:
@@ -90,7 +100,11 @@ class Live(Kanal):
                 self._prozess.wait(10)
             except subprocess.TimeoutExpired:
                 self._prozess.kill()
-            self.zustand["laeuft_seit"] = None
+            ton.beenden()
+            self._radio = None
+            self.zustand.update(laeuft_seit=None, radio=None)
+            # Die Zwischenbilder (je 25 MB) nicht ueber den Leerlauf hinweg behalten
+            self.szene = Szene(self._liview)
         dauer = time.monotonic() - start
         code = self._prozess.returncode
         log.info("Live: Strom endet nach %.0f s", dauer)

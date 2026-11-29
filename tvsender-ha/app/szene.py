@@ -1,12 +1,14 @@
 """Das Bild des Live-Kanals: Hintergrund des Themas, Mittelfeld, Balken oben und unten.
 
-  0-300     Balken oben: Uhr mit Sekunden und Datum links, Werte rechts
-  300-1860  Mittelfeld: neuestes Kamerabild von liview (3840x1080) mittig
-  1860-2160 Balken unten: weitere Werte, rechts der Stand des Kamerabilds
+  0-300     Balken oben: Uhr (Stunden und Minuten) und Datum links, Werte rechts
+  300-1860  Mittelfeld: neuestes Kamerabild von liview (3840x1080) mittig,
+            rechts unten darin der Stand des Kamerabilds
+  1860-2160 Balken unten: weitere Werte
 
-Gezeichnet wird einmal pro Sekunde, und auch dann nur die Uhr: alles andere
-steckt in einer Grundebene, die nur bei neuem Kamerabild, neuem Datum, neuen
-Werten oder anderem Thema neu entsteht. Zeichenweise und Schriften wie in
+Die Uhr zeigt keine Sekunden: der Fernseher spielt den HLS-Strom etwa 14 s
+verspaetet ab, Sekunden wuerden also sichtbar falsch gehen. Neu gezeichnet wird
+nur, wenn sich Minute, Kamerabild, Werte oder Thema aendern; sonst geht jede
+Sekunde dasselbe Bild an ffmpeg. Zeichenweise und Schriften wie in
 liview/app/live.py, die Balken sind niedriger (300 statt 540 px).
 """
 
@@ -81,30 +83,28 @@ class Szene:
         self._kamera: Image.Image | None = None
         self._basis_schluessel = None
         self._basis: Image.Image | None = None
-        self._rahmen: Image.Image | None = None
-        uhr_breite = round(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength("00:00:00", font=schrift(170, True)))
-        self._uhr_feld = (RAND - 10, 20, RAND + uhr_breite + 20, 205)
+        self._bytes: bytes | None = None
 
     def bild(self, jetzt: datetime, thema: dict, werte) -> bytes:
         """RGB-Bytes fuer diese Sekunde; werte.text(entitaet) liefert den Text eines Werts."""
-        return self.zeichnen(jetzt, thema, werte).tobytes()
+        basis = self._basis
+        bild = self.zeichnen(jetzt, thema, werte)
+        if bild is not basis or self._bytes is None:
+            self._bytes = bild.tobytes()
+        return self._bytes
 
     def zeichnen(self, jetzt: datetime, thema: dict, werte) -> Image.Image:
-        """Das Bild dieser Sekunde (wird beim naechsten Aufruf weiterbenutzt, also nicht aufheben)."""
+        """Das Bild dieser Minute (wird weiterbenutzt, also nicht veraendern)."""
         oben = [(name, werte.text(e)) for name, e in thema.get("oben", [])]
         unten = [(name, werte.text(e)) for name, e in thema.get("unten", [])]
         self._hintergrund_laden(thema.get("hintergrund_pfad"))
         self._kamera_laden()
-        schluessel = (self._hintergrund_schluessel, self._kamera_schluessel, jetzt.date(), tuple(oben), tuple(unten))
+        schluessel = (self._hintergrund_schluessel, self._kamera_schluessel, jetzt.strftime("%Y-%m-%d %H:%M"),
+                      tuple(oben), tuple(unten))
         if schluessel != self._basis_schluessel or self._basis is None:
             self._basis = self._basis_zeichnen(jetzt, oben, unten)
             self._basis_schluessel = schluessel
-            self._rahmen = self._basis.copy()
-        # Nur das Feld der Uhr erneuern
-        self._rahmen.paste(self._basis.crop(self._uhr_feld), self._uhr_feld[:2])
-        ImageDraw.Draw(self._rahmen).text((RAND, 185), jetzt.strftime("%H:%M:%S"),
-                                          font=schrift(170, True), fill=WEISS, anchor="ls")
-        return self._rahmen
+        return self._basis
 
     # --- Bausteine -------------------------------------------------------
 
@@ -154,7 +154,8 @@ class Szene:
         bild = Image.alpha_composite(bild.convert("RGBA"), schatten).convert("RGB")
         d = ImageDraw.Draw(bild)
 
-        # Oben links unter der Uhr das Datum, oben rechts bis zu zwei Werte untereinander
+        # Oben links die Uhr, darunter das Datum, oben rechts bis zu zwei Werte untereinander
+        d.text((RAND, 185), jetzt.strftime("%H:%M"), font=schrift(170, True), fill=WEISS, anchor="ls")
         d.text((RAND, 270), f"{WOCHENTAGE[jetzt.weekday()]}, {jetzt.day}. {MONATE[jetzt.month - 1]} {jetzt.year}",
                font=schrift(62), fill=GRAU, anchor="ls")
         zeile = 115
@@ -165,7 +166,7 @@ class Szene:
             breite = d.textlength(wert, font=schrift(96, True))
             d.text((BREITE - RAND - breite - 45, y), name, font=schrift(64), fill=GRAU, anchor="rm")
 
-        # Unten die weiteren Werte nebeneinander, rechts der Stand des Kamerabilds
+        # Unten die weiteren Werte nebeneinander
         mitte_y = HOEHE - BALKEN // 2
         if unten:
             feld = (BREITE - 2 * RAND) / len(unten)
@@ -173,7 +174,8 @@ class Szene:
                 x = RAND + feld * (i + 0.5)
                 d.text((x, mitte_y - 48), name, font=schrift(56), fill=GRAU, anchor="mm")
                 d.text((x, mitte_y + 45), wert, font=schrift(96, True), fill=WEISS, anchor="mm")
-        if self._kamera_schluessel:
+        if self._kamera_schluessel:  # rechts unten im Mittelfeld, mit Kontur auch auf hellem Bild lesbar
             stand = datetime.fromtimestamp(self._kamera_schluessel).strftime("%H:%M")
-            d.text((BREITE - RAND, HOEHE - 30), f"Kamerabild {stand}", font=schrift(40), fill=GRAU, anchor="rs")
+            d.text((BREITE - RAND, MITTE[1] - 24), f"Kamerabild {stand}", font=schrift(40), fill=GRAU,
+                   anchor="rs", stroke_width=3, stroke_fill=(0, 0, 0))
         return bild

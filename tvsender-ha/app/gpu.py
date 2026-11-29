@@ -47,19 +47,22 @@ def vaapi() -> bool:
         return _vaapi
 
 
-def ebene_kodieren(eingang_fps: int) -> list[str]:
+def ebene_kodieren(eingang_fps: int, ton_eingang: list[str] | None = None,
+                   ton_ausgabe: list[str] | None = None) -> list[str]:
     """ffmpeg-Argumente: rohe RGB-Bilder (Ebene) von stdin, eingang_fps Bilder/s, auf 25 fps kodiert.
 
     Die Ebene aendert sich hoechstens einmal pro Sekunde; erst nach dem Hochladen
     auf die Grafikeinheit wird auf 25 fps verdoppelt, so geht jedes Bild nur
-    einmal ueber den Speicherbus.
+    einmal ueber den Speicherbus. ton_eingang ist eine zweite Eingabe (Radio),
+    ton_ausgabe der Audio-Encoder dazu.
     """
     eingang = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{BREITE}x{HOEHE}",
-               "-framerate", str(eingang_fps), "-i", "pipe:0"]
+               "-framerate", str(eingang_fps), "-i", "pipe:0", *(ton_eingang or [])]
+    ton = ["-map", "0:v", "-map", "1:a", *(ton_ausgabe or [])] if ton_eingang else []
     farbe = "scale=in_range=pc:out_range=tv:out_color_matrix=bt709"
     if vaapi():
-        return [*_hw_init(), *eingang, "-vf", f"{farbe},format=nv12,hwupload,fps={FPS}", *_encoder_vaapi()]
-    return [*eingang, "-vf", f"{farbe},format=yuv420p,fps={FPS}", *_encoder_x264()]
+        return [*_hw_init(), *eingang, "-vf", f"{farbe},format=nv12,hwupload,fps={FPS}", *_encoder_vaapi(), *ton]
+    return [*eingang, "-vf", f"{farbe},format=yuv420p,fps={FPS}", *_encoder_x264(), *ton]
 
 
 def _hw_init() -> list[str]:

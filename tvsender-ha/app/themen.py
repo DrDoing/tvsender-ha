@@ -6,7 +6,8 @@ Ablage unter /data (bleibt bei Updates erhalten, ist im HA-Backup):
   /data/themen/<id>/hintergrund.jpg  daraus 3840x2160, Ausschnitt nach "lage" (0..1)
 
 Ein Thema: {"name", "hintergrund", "original", "lage", "oben": [[name, entitaet]],
-"unten": [...]}. Oben passen hoechstens 2 Werte in den Balken, unten 6.
+"unten": [...], "radio": {"name", "url", ...} oder null, "lautstaerke": 0..100}.
+Oben passen hoechstens 2 Werte in den Balken, unten 6.
 
 Beim ersten Start entsteht das Thema "standard": Hintergrund ist hintergrund.jpg
 von liview-ha. Aeltere liview-Versionen schrieben dazu live_hintergrund,
@@ -35,6 +36,8 @@ GRENZEN = {"oben": 2, "unten": 6}
 ORIGINAL_MAX = 6000
 HINTERGRUND = "hintergrund.jpg"
 ORIGINAL = "original.jpg"
+LAUTSTAERKE = 50
+RADIO_FELDER = ("name", "url", "codec", "bitrate", "land", "favicon", "uuid")
 
 
 class ThemenFehler(ValueError):
@@ -70,6 +73,7 @@ class Themen:
             for tid, thema in self._stand["themen"].items():
                 eintrag = {"id": tid, "name": thema.get("name", tid), "lage": thema.get("lage", 0.5),
                            "oben": thema.get("oben", []), "unten": thema.get("unten", []),
+                           "radio": thema.get("radio"), "lautstaerke": thema.get("lautstaerke", LAUTSTAERKE),
                            "hintergrund": bool(self._mit_pfad(tid)["hintergrund_pfad"]),
                            "format": self._format(tid, thema)}
                 themen.append(eintrag)
@@ -108,7 +112,8 @@ class Themen:
                 if quelle.is_dir():
                     shutil.copytree(quelle, self.ordner / tid)
             else:
-                thema = {"hintergrund": "", "original": "", "lage": 0.5, "oben": [], "unten": []}
+                thema = {"hintergrund": "", "original": "", "lage": 0.5, "oben": [], "unten": [],
+                         "radio": None, "lautstaerke": LAUTSTAERKE}
             thema["name"] = name
             self._stand["themen"][tid] = thema
             self._speichern()
@@ -125,6 +130,13 @@ class Themen:
             for seite, grenze in GRENZEN.items():
                 if seite in daten:
                     neu[seite] = _werte(daten[seite], seite, grenze)
+            if "radio" in daten:
+                neu["radio"] = _radio(daten["radio"])
+            if "lautstaerke" in daten:
+                try:
+                    neu["lautstaerke"] = max(0, min(100, int(daten["lautstaerke"])))
+                except (TypeError, ValueError):
+                    raise ThemenFehler("Lautstärke muss eine Zahl von 0 bis 100 sein") from None
             lage = daten.get("lage")
             if lage is not None:
                 try:
@@ -271,6 +283,20 @@ def _werte(liste, seite: str, grenze: int) -> list:
     if len(werte) > grenze:
         raise ThemenFehler(f"Werte {seite}: höchstens {grenze}")
     return werte
+
+
+def _radio(radio) -> dict | None:
+    if not radio:
+        return None
+    if not isinstance(radio, dict):
+        raise ThemenFehler("Radio: Objekt erwartet")
+    url = str(radio.get("url") or "").strip()
+    if not url.startswith(("http://", "https://")) or len(url) > 500:
+        raise ThemenFehler("Radio: Adresse muss mit http:// oder https:// beginnen")
+    sender = {k: radio[k] for k in RADIO_FELDER if radio.get(k) not in (None, "")}
+    sender["url"] = url
+    sender["name"] = str(sender.get("name") or url)[:80]
+    return sender
 
 
 def _jpeg(bild: Image.Image, ziel: Path, qualitaet: int) -> None:

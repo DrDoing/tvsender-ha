@@ -53,6 +53,7 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
         def do_GET(self, formular: dict | None = None):  # noqa: N802 - Name aus http.server
             pfad, _, abfrage = self.path.partition("?")
             if pfad.startswith(VERWALTUNG) or (pfad == "/" and self.headers.get("X-Ingress-Path")):
+                self._abfrage = dict(parse_qsl(abfrage))
                 return self._verwaltung(pfad)
             if pfad in xtream.API:
                 parameter = {**dict(parse_qsl(abfrage)), **(formular or {})}
@@ -116,6 +117,8 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
         def _verwaltung(self, pfad: str, koerper: bytes | None = None) -> None:
             if not self._aus_ha_netz("Verwaltung"):
                 return self.send_error(403, "Nur ueber Home Assistant (Ingress)")
+            if pfad == VERWALTUNG + "radio":
+                return self._json(verwaltung.radio_suche(getattr(self, "_abfrage", {}).get("suche", "")))
             if pfad.startswith(VERWALTUNG + "themen") or pfad == VERWALTUNG + "entitaeten":
                 try:
                     return self._themen(pfad, koerper)

@@ -11,7 +11,7 @@
   section { background: var(--karte); border: 1px solid var(--rand); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
   h2 { font-size: 15px; margin: 0 0 8px; }
   table { border-collapse: collapse; width: 100%; }
-  td { padding: 3px 8px 3px 0; vertical-align: top; }
+  td { padding: 3px 8px 3px 0; vertical-align: top; overflow-wrap: anywhere; }
   td:first-child { color: var(--leise); white-space: nowrap; width: 1%; }
   pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; color: var(--leise); max-height: 420px; overflow: auto; }
   button { background: #2d3a4a; color: var(--text); border: 1px solid var(--rand); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
@@ -30,7 +30,12 @@
   .wert input.e { flex: 2 1 240px; } .wert input.n { flex: 1 1 140px; }
   .wert button { padding: 4px 9px; }
   #lage { width: min(100%, 420px); vertical-align: middle; }
-  .leise { color: var(--leise); } .fehler { color: var(--schlecht); }
+  .leise { color: var(--leise); } .fehler { color: var(--schlecht); } .offen { color: #ffb74d; }
+  button.wichtig { background: #8a5200; border-color: #e69100; }
+  .sender { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sender img { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; background: #fff1; }
+  .sender span { flex: 1 1 200px; }
+  #lautstaerke { width: min(100%, 300px); vertical-align: middle; }
 </style>
 </head>
 <body>
@@ -46,6 +51,13 @@
     <h3>Hintergrund</h3>
     <p><input type="file" id="datei" accept="image/*"> <span id="hhinweis" class="leise">wird auf 3840×2160 zugeschnitten</span></p>
     <p id="lagezeile" hidden><span id="lagetext"></span> <input type="range" id="lage" min="0" max="100" step="1"></p>
+    <h3>Radio</h3>
+    <p><span id="radioaktuell"></span></p>
+    <p><input id="radiosuche" placeholder="Sender suchen, z. B. SWR3" size="26"> <button id="radiosuchen">Suchen</button>
+      <button id="radioaus">Kein Radio</button> <span id="rhinweis" class="leise">Senderverzeichnis radio-browser.info</span></p>
+    <div class="zeilen" id="radioliste"></div>
+    <p>Lautstärke <input type="range" id="lautstaerke" min="0" max="100" step="5"> <span id="lautwert"></span>
+      <audio id="probe" preload="none"></audio> <button id="probeaus" hidden>■ Probe beenden</button></p>
     <h3>Werte oben <span class="leise" id="obengrenze"></span></h3>
     <div class="zeilen" id="oben"></div>
     <p><button data-plus="oben">+ Wert</button></p>
@@ -72,6 +84,10 @@ async function stand() {
   $("stand").innerHTML = zeile("Version", esc(s.version)) + zeile("Grafikeinheit", janein(s.grafikeinheit)) +
     zeile("Live", s.live.aktiv ? "läuft seit " + esc(s.live.laeuft_seit) + ", " + esc(s.live.kodierung) : "aus (startet beim Abruf)") +
     zeile("Verspätete Bilder", esc(s.live.verspaetet)) +
+    (s.live.radio ? zeile("Radio", s.live.radio.sender
+      ? esc(s.live.radio.sender) + (s.live.radio.laeuft ? ' <span class="ja">empfängt</span>'
+        : ' <span class="nein">' + esc(s.live.radio.fehler || "verbindet …") + "</span>")
+      : "aus (Stille)") : "") +
     zeile("Thema", esc(s.thema.name) + "<br>" + esc(s.thema.hintergrund || "kein Hintergrundbild")) +
     zeile("Werte oben", werte(s.thema.oben)) + zeile("Werte unten", werte(s.thema.unten)) +
     zeile("Kanäle", s.kanaele.map(k => k.nr + " " + esc(k.titel)).join(", "));
@@ -96,6 +112,8 @@ $("pruefen").onclick = async () => {
 let liste = {themen: [], aktiv: null, grenzen: {oben: 2, unten: 6}};
 let offen = null;            // id des Themas im Editor
 let namen = {};              // entity_id -> friendly_name
+let radio = null;            // Sender im Editor (wird mit "Speichern" uebernommen)
+let geaendert = false;       // Editor hat ungespeicherte Aenderungen
 const post = async (pfad, daten, typ = "application/json") => {
   const r = await fetch(pfad, {method: "POST", headers: {"Content-Type": typ},
                                body: typ === "application/json" ? JSON.stringify(daten || {}) : daten});
@@ -114,8 +132,67 @@ async function themenLaden() {
       '<button data-tun="bearbeiten">Bearbeiten</button><button data-tun="kopieren">Kopieren</button>' +
       `<button data-tun="loeschen" ${aktiv || liste.themen.length < 2 ? "disabled" : ""}>Löschen</button></div>`;
   }).join("");
-  if (offen && !liste.themen.some(t => t.id === offen)) schliessen();
+  if (offen && !liste.themen.some(t => t.id === offen)) schliessen(true);
 }
+
+// --- ungespeicherte Aenderungen ---------------------------------------------
+function markieren(an = true) {
+  geaendert = an;
+  $("speichern").classList.toggle("wichtig", an);
+  if (an) { $("emeldung").textContent = "nicht gespeichert"; $("emeldung").className = "offen"; }
+}
+const verwerfen = () => !geaendert || confirm("Die Änderungen an diesem Thema sind nicht gespeichert. Verwerfen?");
+$("editor").addEventListener("input", ev => {
+  if (ev.target.matches("#ename, .wert input, #lautstaerke")) markieren();
+});
+window.addEventListener("beforeunload", ev => { if (geaendert) { ev.preventDefault(); ev.returnValue = ""; } });
+
+// --- Radio --------------------------------------------------------------------
+function radioZeigen() {
+  $("radioaktuell").innerHTML = radio
+    ? `<b>${esc(radio.name)}</b> <span class="leise">${esc([radio.codec, radio.bitrate ? radio.bitrate + " kbit/s" : "", radio.land].filter(x => x).join(" · "))}</span>`
+    : '<span class="leise">kein Radio – Live läuft mit Stille</span>';
+  $("radioaus").disabled = !radio;
+}
+
+function lautZeigen() { $("lautwert").textContent = $("lautstaerke").value + " %"; $("probe").volume = $("lautstaerke").value / 100; }
+$("lautstaerke").addEventListener("input", lautZeigen);
+
+function probe(url) {
+  const a = $("probe");
+  if (!url) { a.pause(); a.removeAttribute("src"); a.load(); $("probeaus").hidden = true; return; }
+  a.src = url; a.volume = $("lautstaerke").value / 100;
+  a.play().then(() => { $("probeaus").hidden = false; }).catch(f => melden("rhinweis", "Probe geht im Browser nicht: " + f.message, true));
+}
+$("probeaus").onclick = () => probe(null);
+
+let treffer = [];
+async function radioSuchen() {
+  melden("rhinweis", "suche …");
+  $("radioliste").innerHTML = "";
+  try {
+    const a = await (await fetch("verwaltung/radio?suche=" + encodeURIComponent($("radiosuche").value))).json();
+    treffer = a.sender;
+    melden("rhinweis", a.hinweis || `${treffer.length} Sender, die beliebtesten zuerst`, !!a.hinweis && !treffer.length);
+    $("radioliste").innerHTML = treffer.map((s, i) => `<div class="sender">` +
+      (s.favicon ? `<img src="${esc(s.favicon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : "<img alt=''>") +
+      `<span><b>${esc(s.name)}</b> <span class="leise">${esc([s.codec, s.bitrate ? s.bitrate + " kbit/s" : "", s.land].filter(x => x).join(" · "))}</span></span>` +
+      `<button data-probe="${i}">▶ Probe</button><button data-waehlen="${i}">Wählen</button></div>`).join("");
+  } catch (f) { melden("rhinweis", f.message, true); }
+}
+$("radiosuchen").onclick = radioSuchen;
+$("radiosuche").addEventListener("keydown", ev => { if (ev.key === "Enter") radioSuchen(); });
+$("radioliste").onclick = ev => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.dataset.probe) probe(treffer[b.dataset.probe].url);
+  if (b.dataset.waehlen) {
+    radio = treffer[b.dataset.waehlen];
+    radioZeigen(); markieren();
+    $("radioliste").innerHTML = ""; melden("rhinweis", "gewählt – zum Übernehmen „Speichern“");
+  }
+};
+$("radioaus").onclick = () => { radio = null; radioZeigen(); markieren(); };
 
 $("themen").onclick = async ev => {
   const knopf = ev.target.closest("button[data-tun]");
@@ -123,9 +200,10 @@ $("themen").onclick = async ev => {
   const id = knopf.closest(".thema").dataset.id, t = liste.themen.find(x => x.id === id);
   melden("tfehler", "", true);
   try {
-    if (knopf.dataset.tun === "bearbeiten") return oeffnen(id);
+    if (knopf.dataset.tun === "bearbeiten") return verwerfen() && oeffnen(id);
     if (knopf.dataset.tun === "aktiv") await post(`verwaltung/themen/${id}/aktiv`);
     if (knopf.dataset.tun === "kopieren") {
+      if (!verwerfen()) return;
       const neu = await post("verwaltung/themen/neu", {name: "Kopie von " + t.name, von: id});
       await themenLaden(); return oeffnen(neu.id);
     }
@@ -139,6 +217,7 @@ $("themen").onclick = async ev => {
 
 $("neu").onclick = async () => {
   melden("tfehler", "", true);
+  if (!verwerfen()) return;
   try {
     const neu = await post("verwaltung/themen/neu", {name: $("neuname").value});
     $("neuname").value = "";
@@ -178,14 +257,14 @@ function grenzenZeigen() {
 }
 
 for (const seite of ["oben", "unten"]) {
-  document.querySelector(`[data-plus="${seite}"]`).onclick = () => { wertZeile(seite); grenzenZeigen(); };
+  document.querySelector(`[data-plus="${seite}"]`).onclick = () => { wertZeile(seite); grenzenZeigen(); markieren(); };
   $(seite).onclick = ev => {
     const z = ev.target.closest(".wert"), was = ev.target.dataset.z;
     if (!z || !was) return;
     if (was === "weg") z.remove();
     if (was === "hoch" && z.previousElementSibling) z.previousElementSibling.before(z);
     if (was === "runter" && z.nextElementSibling) z.nextElementSibling.after(z);
-    grenzenZeigen();
+    grenzenZeigen(); markieren();
   };
 }
 
@@ -210,17 +289,27 @@ function oeffnen(id) {
     $(seite).innerHTML = "";
     (t[seite] || []).forEach(w => wertZeile(seite, w));
   }
-  grenzenZeigen(); lageZeigen(t); vorschauNeu(); melden("emeldung", "");
+  radio = t.radio || null;
+  $("lautstaerke").value = t.lautstaerke ?? 50;
+  $("radioliste").innerHTML = ""; $("radiosuche").value = "";
+  melden("rhinweis", "Senderverzeichnis radio-browser.info");
+  probe(null); radioZeigen(); lautZeigen();
+  grenzenZeigen(); lageZeigen(t); vorschauNeu(); markieren(false); melden("emeldung", "");
   $("datei").value = "";
   $("editor").scrollIntoView({behavior: "smooth", block: "start"});
 }
 
-function schliessen() { offen = null; $("editor").hidden = true; }
+function schliessen(ohneFrage) {
+  if (ohneFrage !== true && !verwerfen()) return;
+  probe(null); markieren(false); offen = null; $("editor").hidden = true;
+}
 $("schliessen").onclick = schliessen;
 
 $("speichern").onclick = async () => {
   try {
-    await post(`verwaltung/themen/${offen}`, {name: $("ename").value, oben: werteLesen("oben"), unten: werteLesen("unten")});
+    await post(`verwaltung/themen/${offen}`, {name: $("ename").value, oben: werteLesen("oben"), unten: werteLesen("unten"),
+                                              radio, lautstaerke: Number($("lautstaerke").value)});
+    markieren(false);
     melden("emeldung", "gespeichert");
     await themenLaden(); vorschauNeu(); stand();
   } catch (f) { melden("emeldung", f.message, true); }

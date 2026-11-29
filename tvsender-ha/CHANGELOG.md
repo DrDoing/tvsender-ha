@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1 – Radio, Uhr ohne Sekunden, lesbare Werte
+
+- Radio im Kanal „Live“: je Thema ein Sender aus dem Senderverzeichnis radio-browser.info (Suche in der Verwaltung, Probehören im Browser) und eine Lautstärke (Vorgabe 50 %). Ohne Sender läuft eine stille Tonspur. Bricht der Sender ab, geht es mit Stille weiter, und die App verbindet sich selbst neu; das Bild läuft davon unberührt.
+- Die Uhr zeigt Stunden und Minuten: Der Fernseher spielt den Strom etwa 14 s verspätet ab, Sekunden gingen dadurch sichtbar falsch. Neu gezeichnet wird nur noch, wenn sich etwas ändert.
+- Werte: Zeitstempel erscheinen als Uhrzeit (z. B. Sonnenaufgang 08:00), Wetterlagen und Zustände auf Deutsch (bewölkt, an/aus). Neu wählbar sind Höchst- und Tiefstwert von heute und morgen aus einer Wetter-Entität („… – heute (Höchst/Tiefst)“).
+- Der Hinweis „Kamerabild hh:mm“ steht jetzt rechts unten im Kamerabild und überdeckt keine Werte mehr.
+- Editor: Ungespeicherte Änderungen sind markiert („nicht gespeichert“, Speichern hervorgehoben); beim Schließen oder Wechseln kommt eine Rückfrage.
+- Bild und Ton bleiben im Gleichlauf: Kommt ein Bild zu spät, wird es doppelt geschickt, statt dass das Bild hinter den Ton zurückfällt.
+- Nach dem Ende von Live gibt die App die Zwischenbilder frei.
+- Basis-Image Debian trixie statt bookworm (ffmpeg 7.1, Mesa 25): Die Diagnose zeigt, ob die Grafikeinheit damit auch Videos überlagern kann (`overlay_vaapi`).
+
 ## 0.8.0 – tvsender-ha: neues öffentliches Repository, Themen verwalten
 
 - Neuer Name **tvsender-ha**, neues öffentliches Repository `DrDoing/tvsender-ha`. Es lässt sich in HA ohne Zugriffstoken hinzufügen. Nachfolger der App „TV-Sender“; die Bilder und Videos kommen von [liview-ha](https://github.com/DrDoing/liview-ha) aus `/media/liview`.
