@@ -1,5 +1,5 @@
 name: tvsender-ha
-version: "0.9.1"
+version: "0.9.2"
 slug: tvsender_ha
 description: Bilder und Zeitraffer von liview-ha als IPTV-Kanäle für den Fernseher
 url: https://github.com/DrDoing/tvsender-ha

@@ -26,6 +26,7 @@ GOP = 2 * FPS
 BITRATE, MAXRATE, BUFSIZE = "8M", "10M", "16M"
 FARBE = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 PROBE_TIMEOUT_S = 60
+FARBANGABEN = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 _sperre = threading.Lock()
 _vaapi: bool | None = None
@@ -69,15 +70,16 @@ def nv12_kodieren(ton_eingang: list[str], ton_ausgabe: list[str]) -> list[str]:
     """ffmpeg-Argumente: ganze Bilder (nv12, 3840x2160) von stdin mit festen 25 Bildern/s.
 
     live.py schickt jedes Bild im Takt von 40 ms (unveraenderte Bilder einfach noch einmal) und holt
-    Verspaetungen nach, wie bis 0.8.3. In 0.9.0 trugen die Bilder Zeitstempel nach Uhr; damit endete
-    ffmpeg 7.1 auf HAOS nach etwa 5 s (am PC mit ffmpeg 9.1 lief es).
+    Verspaetungen nach, wie bis 0.8.3. Die rohen Bilder tragen keine Farbangaben; setparams kennzeichnet
+    sie als BT.709/begrenzt (so rechnet mischer.nv12). Ohne das will ffmpeg 7.1 hinter hwupload noch
+    umrechnen ("Impossible to convert ... hwupload ... auto_scale") und bricht ab (0.9.0/0.9.1 auf HAOS).
     """
     eingang = ["-f", "rawvideo", "-pix_fmt", "nv12", "-s", f"{BREITE}x{HOEHE}", "-framerate", str(FPS),
                "-i", "pipe:0", *ton_eingang]
     ton = ["-map", "0:v", "-map", "1:a", *ton_ausgabe]
     if vaapi():
-        return [*_hw_init(), *eingang, "-vf", "format=nv12,hwupload", *_encoder_vaapi(), *ton]
-    return [*eingang, "-vf", "format=yuv420p", *_encoder_x264(), *ton]
+        return [*_hw_init(), *eingang, "-vf", f"format=nv12,{FARBANGABEN},hwupload", *_encoder_vaapi(), *ton]
+    return [*eingang, "-vf", f"{FARBANGABEN},format=yuv420p", *_encoder_x264(), *ton]
 
 
 def _hw_init() -> list[str]:

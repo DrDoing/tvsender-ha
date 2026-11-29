@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2 – Live startet wirklich wieder
+
+- Behoben: Der Live-Kanal startete auf HAOS auch mit 0.9.1 nicht. Ursache (dank der neuen ffmpeg-Meldungen im Protokoll gefunden): Die Bilder kamen ohne Farbangaben bei ffmpeg an, und ffmpeg 7.1 konnte sie nach dem Hochladen auf die Grafikeinheit nicht mehr umrechnen. Sie werden jetzt vorher als BT.709 mit begrenztem Bereich gekennzeichnet. Vermutlich war das auch der Fehler in 0.9.0.
+
 ## 0.9.1 – Live startet wieder auf HAOS
 
 - Behoben: In 0.9.0 brach der Live-Kanal auf HAOS nach etwa 5 s ab und startete in Schleife neu (kein Bild). Die Bilder gehen jetzt wieder mit festen 25 Bildern pro Sekunde an ffmpeg, wie bis 0.8.3; unveränderte Bilder werden einfach wiederholt.
