@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV-Sender</title>
+<style>
+  :root { --hg: #111418; --karte: #1b2027; --rand: #2c333d; --text: #e8eaed; --leise: #9aa3ad; --gut: #4caf50; --schlecht: #e57373; }
+  body { margin: 0; padding: 16px; background: var(--hg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  section { background: var(--karte); border: 1px solid var(--rand); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 3px 8px 3px 0; vertical-align: top; }
+  td:first-child { color: var(--leise); white-space: nowrap; width: 1%; }
+  pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; color: var(--leise); max-height: 420px; overflow: auto; }
+  button { background: #2d3a4a; color: var(--text); border: 1px solid var(--rand); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  .ja { color: var(--gut); } .nein { color: var(--schlecht); }
+  button:disabled { opacity: .45; cursor: default; }
+  input { background: #0e1115; color: var(--text); border: 1px solid var(--rand); border-radius: 6px; padding: 5px 8px; font: inherit; }
+  .zeilen { display: flex; flex-direction: column; gap: 6px; }
+  .thema { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--rand); }
+  .thema:last-child { border-bottom: 0; }
+  .thema b { flex: 1 1 160px; }
+  .marke { color: var(--gut); font-size: 12px; border: 1px solid var(--gut); border-radius: 10px; padding: 1px 8px; }
+  #editor { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rand); }
+  #editor h3 { font-size: 14px; margin: 14px 0 6px; color: var(--leise); font-weight: 600; }
+  #vorschau { display: block; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; }
+  .wert { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .wert input.e { flex: 2 1 240px; } .wert input.n { flex: 1 1 140px; }
+  .wert button { padding: 4px 9px; }
+  #lage { width: min(100%, 420px); vertical-align: middle; }
+  .leise { color: var(--leise); } .fehler { color: var(--schlecht); }
+</style>
+</head>
+<body>
+<h1>TV-Sender</h1>
+<section><h2>Stand</h2><table id="stand"></table></section>
+<section><h2>Themen</h2>
+  <div id="themen"></div>
+  <p><input id="neuname" placeholder="Name des neuen Themas"> <button id="neu">Neues Thema</button> <span id="tfehler" class="fehler"></span></p>
+  <div id="editor" hidden>
+    <p><input id="ename" size="30" aria-label="Name"> <button id="speichern">Speichern</button> <button id="schliessen">Schließen</button>
+      <span id="emeldung" class="leise"></span></p>
+    <img id="vorschau" alt="Vorschau des Live-Bilds">
+    <h3>Hintergrund</h3>
+    <p><input type="file" id="datei" accept="image/*"> <span id="hhinweis" class="leise">wird auf 3840×2160 zugeschnitten</span></p>
+    <p id="lagezeile" hidden><span id="lagetext"></span> <input type="range" id="lage" min="0" max="100" step="1"></p>
+    <h3>Werte oben <span class="leise" id="obengrenze"></span></h3>
+    <div class="zeilen" id="oben"></div>
+    <p><button data-plus="oben">+ Wert</button></p>
+    <h3>Werte unten <span class="leise" id="untengrenze"></span></h3>
+    <div class="zeilen" id="unten"></div>
+    <p><button data-plus="unten">+ Wert</button> <span id="ehinweis" class="leise"></span></p>
+    <datalist id="entitaeten"></datalist>
+  </div>
+</section>
+<section><h2>Grafikeinheit</h2>
+  <p><button id="pruefen">Diagnose starten</button> <span id="dhinweis" style="color:var(--leise)">dauert etwa eine halbe Minute</span></p>
+  <table id="diagnose"></table></section>
+<section><h2>Protokoll</h2><pre id="protokoll"></pre></section>
+<script>
+// Relative Adressen: die Seite laeuft hinter dem Ingress-Pfad von Home Assistant.
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+const zeile = (k, v) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`;
+const janein = b => b === null || b === undefined ? "noch nicht geprüft" : b ? '<span class="ja">ja</span>' : '<span class="nein">nein</span>';
+
+async function stand() {
+  const s = await (await fetch("verwaltung/status")).json();
+  const werte = l => (l || []).map(w => esc(w[0]) + " (" + esc(w[1]) + ")").join("<br>") || "–";
+  $("stand").innerHTML = zeile("Version", esc(s.version)) + zeile("Grafikeinheit", janein(s.grafikeinheit)) +
+    zeile("Live", s.live.aktiv ? "läuft seit " + esc(s.live.laeuft_seit) + ", " + esc(s.live.kodierung) : "aus (startet beim Abruf)") +
+    zeile("Verspätete Bilder", esc(s.live.verspaetet)) +
+    zeile("Thema", esc(s.thema.name) + "<br>" + esc(s.thema.hintergrund || "kein Hintergrundbild")) +
+    zeile("Werte oben", werte(s.thema.oben)) + zeile("Werte unten", werte(s.thema.unten)) +
+    zeile("Kanäle", s.kanaele.map(k => k.nr + " " + esc(k.titel)).join(", "));
+  $("protokoll").textContent = await (await fetch("verwaltung/protokoll")).text();
+}
+
+$("pruefen").onclick = async () => {
+  $("pruefen").disabled = true; $("dhinweis").textContent = "läuft …";
+  try {
+    const d = await (await fetch("verwaltung/diagnose")).json();
+    let html = zeile("Gerät", esc(d.geraet) + " " + janein(d.geraet_da)) + zeile("ffmpeg", esc(d.version)) +
+      zeile("VAAPI-Encoder", esc(d.encoder.join("\n")).replace(/\n/g, "<br>") || "keine") +
+      zeile("VAAPI-Filter", esc(d.filter.join("\n")).replace(/\n/g, "<br>") || "keine");
+    for (const [name, [ok, text, s]] of Object.entries(d.proben))
+      html += zeile(name, janein(ok) + ` (${s} s)<pre>${esc(text)}</pre>`);
+    html += zeile("vainfo", `<pre>${esc(d.vainfo)}</pre>`);
+    $("diagnose").innerHTML = html;
+  } finally { $("pruefen").disabled = false; $("dhinweis").textContent = "dauert etwa eine halbe Minute"; }
+};
+
+// --- Themen ----------------------------------------------------------------
+let liste = {themen: [], aktiv: null, grenzen: {oben: 2, unten: 6}};
+let offen = null;            // id des Themas im Editor
+let namen = {};              // entity_id -> friendly_name
+const post = async (pfad, daten, typ = "application/json") => {
+  const r = await fetch(pfad, {method: "POST", headers: {"Content-Type": typ},
+                               body: typ === "application/json" ? JSON.stringify(daten || {}) : daten});
+  const a = await r.json().catch(() => ({fehler: r.status + " " + r.statusText}));
+  if (!r.ok || a.fehler) throw new Error(a.fehler || r.statusText);
+  return a;
+};
+const melden = (feld, text, fehler) => { $(feld).textContent = text; $(feld).className = fehler ? "fehler" : "leise"; };
+
+async function themenLaden() {
+  liste = await (await fetch("verwaltung/themen")).json();
+  $("themen").innerHTML = liste.themen.map(t => {
+    const aktiv = t.id === liste.aktiv;
+    return `<div class="thema" data-id="${esc(t.id)}"><b>${esc(t.name)}</b>` +
+      (aktiv ? '<span class="marke">aktiv</span>' : '<button data-tun="aktiv">Aktivieren</button>') +
+      '<button data-tun="bearbeiten">Bearbeiten</button><button data-tun="kopieren">Kopieren</button>' +
+      `<button data-tun="loeschen" ${aktiv || liste.themen.length < 2 ? "disabled" : ""}>Löschen</button></div>`;
+  }).join("");
+  if (offen && !liste.themen.some(t => t.id === offen)) schliessen();
+}
+
+$("themen").onclick = async ev => {
+  const knopf = ev.target.closest("button[data-tun]");
+  if (!knopf) return;
+  const id = knopf.closest(".thema").dataset.id, t = liste.themen.find(x => x.id === id);
+  melden("tfehler", "", true);
+  try {
+    if (knopf.dataset.tun === "bearbeiten") return oeffnen(id);
+    if (knopf.dataset.tun === "aktiv") await post(`verwaltung/themen/${id}/aktiv`);
+    if (knopf.dataset.tun === "kopieren") {
+      const neu = await post("verwaltung/themen/neu", {name: "Kopie von " + t.name, von: id});
+      await themenLaden(); return oeffnen(neu.id);
+    }
+    if (knopf.dataset.tun === "loeschen") {
+      if (!confirm(`Thema „${t.name}“ samt Hintergrund löschen?`)) return;
+      await post(`verwaltung/themen/${id}/loeschen`);
+    }
+    await themenLaden(); stand();
+  } catch (f) { melden("tfehler", f.message, true); }
+};
+
+$("neu").onclick = async () => {
+  melden("tfehler", "", true);
+  try {
+    const neu = await post("verwaltung/themen/neu", {name: $("neuname").value});
+    $("neuname").value = "";
+    await themenLaden(); oeffnen(neu.id);
+  } catch (f) { melden("tfehler", f.message, true); }
+};
+
+async function entitaetenLaden() {
+  const e = await (await fetch("verwaltung/entitaeten")).json();
+  namen = Object.fromEntries(e.entitaeten.map(x => [x.id, x.name]));
+  $("entitaeten").innerHTML = e.entitaeten.map(x =>
+    `<option value="${esc(x.id)}">${esc(x.name)}${x.einheit ? " (" + esc(x.einheit) + ")" : ""}</option>`).join("");
+  melden("ehinweis", e.hinweis || `${e.entitaeten.length} Entitäten aus Home Assistant`, !!e.hinweis);
+}
+
+function wertZeile(seite, [name, entitaet] = ["", ""]) {
+  const z = document.createElement("div");
+  z.className = "wert";
+  z.innerHTML = '<input class="e" list="entitaeten" placeholder="Entität, z. B. sensor.aussentemperatur">' +
+    '<input class="n" placeholder="Anzeigename"><button data-z="hoch" title="nach oben">↑</button>' +
+    '<button data-z="runter" title="nach unten">↓</button><button data-z="weg" title="entfernen">✕</button>';
+  z.querySelector(".e").value = entitaet;
+  z.querySelector(".n").value = name;
+  z.querySelector(".e").onchange = ev => {
+    const n = z.querySelector(".n");
+    if (!n.value && namen[ev.target.value]) n.value = namen[ev.target.value];
+  };
+  $(seite).append(z);
+}
+
+function grenzenZeigen() {
+  for (const seite of ["oben", "unten"]) {
+    const anzahl = $(seite).children.length, max = liste.grenzen[seite];
+    $(seite + "grenze").textContent = `(${anzahl} von höchstens ${max})`;
+    document.querySelector(`[data-plus="${seite}"]`).disabled = anzahl >= max;
+  }
+}
+
+for (const seite of ["oben", "unten"]) {
+  document.querySelector(`[data-plus="${seite}"]`).onclick = () => { wertZeile(seite); grenzenZeigen(); };
+  $(seite).onclick = ev => {
+    const z = ev.target.closest(".wert"), was = ev.target.dataset.z;
+    if (!z || !was) return;
+    if (was === "weg") z.remove();
+    if (was === "hoch" && z.previousElementSibling) z.previousElementSibling.before(z);
+    if (was === "runter" && z.nextElementSibling) z.nextElementSibling.after(z);
+    grenzenZeigen();
+  };
+}
+
+const werteLesen = seite => [...$(seite).children]
+  .map(z => [z.querySelector(".n").value.trim(), z.querySelector(".e").value.trim()]).filter(w => w[1]);
+const vorschauNeu = () => { $("vorschau").src = `verwaltung/themen/${offen}/vorschau.jpg?t=${Date.now()}`; };
+
+function lageZeigen(t) {
+  const f = t.format, verhaeltnis = f ? f[0] / f[1] : 16 / 9;
+  $("lagezeile").hidden = Math.abs(verhaeltnis - 16 / 9) < 0.01;  // nichts beschnitten, nichts zu verschieben
+  $("lagetext").textContent = verhaeltnis < 16 / 9 ? "Ausschnitt oben ↔ unten" : "Ausschnitt links ↔ rechts";
+  $("lage").value = Math.round((t.lage ?? 0.5) * 100);
+}
+
+function oeffnen(id) {
+  const t = liste.themen.find(x => x.id === id);
+  if (!t) return;
+  offen = id;
+  $("editor").hidden = false;
+  $("ename").value = t.name;
+  for (const seite of ["oben", "unten"]) {
+    $(seite).innerHTML = "";
+    (t[seite] || []).forEach(w => wertZeile(seite, w));
+  }
+  grenzenZeigen(); lageZeigen(t); vorschauNeu(); melden("emeldung", "");
+  $("datei").value = "";
+  $("editor").scrollIntoView({behavior: "smooth", block: "start"});
+}
+
+function schliessen() { offen = null; $("editor").hidden = true; }
+$("schliessen").onclick = schliessen;
+
+$("speichern").onclick = async () => {
+  try {
+    await post(`verwaltung/themen/${offen}`, {name: $("ename").value, oben: werteLesen("oben"), unten: werteLesen("unten")});
+    melden("emeldung", "gespeichert");
+    await themenLaden(); vorschauNeu(); stand();
+  } catch (f) { melden("emeldung", f.message, true); }
+};
+
+$("lage").onchange = async () => {
+  try {
+    await post(`verwaltung/themen/${offen}`, {lage: $("lage").value / 100});
+    await themenLaden(); vorschauNeu();
+  } catch (f) { melden("emeldung", f.message, true); }
+};
+
+// Grosse Fotos im Browser verkleinern: HA-Ingress nimmt hoechstens 16 MB an.
+async function verkleinern(datei) {
+  try {
+    const bmp = await createImageBitmap(datei);
+    const f = Math.min(1, 6000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * f);
+    c.height = Math.round(bmp.height * f);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(ok => c.toBlob(ok, "image/jpeg", 0.9));
+  } catch { return datei; }  // Format kennt der Browser nicht: so schicken, der Sender versucht es selbst
+}
+
+$("datei").onchange = async () => {
+  const datei = $("datei").files[0];
+  if (!datei) return;
+  melden("hhinweis", "wird hochgeladen …");
+  try {
+    await post(`verwaltung/themen/${offen}/hintergrund`, await verkleinern(datei), "application/octet-stream");
+    melden("hhinweis", "übernommen");
+    await themenLaden();
+    lageZeigen(liste.themen.find(x => x.id === offen));
+    vorschauNeu(); stand();
+  } catch (f) { melden("hhinweis", f.message, true); }
+};
+
+stand();
+themenLaden();
+entitaetenLaden();
+setInterval(stand, 10000);
+</script>
+</body>
+</html>

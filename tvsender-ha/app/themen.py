@@ -1,0 +1,279 @@
+"""Themen fuer den Live-Kanal: Hintergrundbild und Werte in den Balken.
+
+Ablage unter /data (bleibt bei Updates erhalten, ist im HA-Backup):
+  /data/themen.json            {"aktiv": id, "themen": {id: {...}}}
+  /data/themen/<id>/original.jpg     hochgeladenes Bild (gedreht, lange Seite <= 6000 px)
+  /data/themen/<id>/hintergrund.jpg  daraus 3840x2160, Ausschnitt nach "lage" (0..1)
+
+Ein Thema: {"name", "hintergrund", "original", "lage", "oben": [[name, entitaet]],
+"unten": [...]}. Oben passen hoechstens 2 Werte in den Balken, unten 6.
+
+Beim ersten Start entsteht das Thema "standard": Hintergrund ist hintergrund.jpg
+von liview-ha. Aeltere liview-Versionen schrieben dazu live_hintergrund,
+live_oben und live_unten in optionen.json; stehen sie dort, werden sie uebernommen.
+"""
+
+import copy
+import io
+import json
+import logging
+import re
+import secrets
+import shutil
+import threading
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+from .szene import GROESSE, cover
+
+log = logging.getLogger("tv_sender.themen")
+
+STANDARD = "standard"
+ID_MUSTER = re.compile(r"^[a-z0-9_-]{1,40}$")
+GRENZEN = {"oben": 2, "unten": 6}
+ORIGINAL_MAX = 6000
+HINTERGRUND = "hintergrund.jpg"
+ORIGINAL = "original.jpg"
+
+
+class ThemenFehler(ValueError):
+    """Ungueltige Eingabe; der Text geht so an die Verwaltungsseite."""
+
+
+class Themen:
+    def __init__(self, daten: Path, liview: Path):
+        self.datei = daten / "themen.json"
+        self.ordner = daten / "themen"
+        self._liview = liview
+        self._sperre = threading.RLock()
+        self._stand = self._laden()
+
+    # --- Lesen -------------------------------------------------------------
+
+    def aktiv(self) -> dict:
+        """Das aktive Thema mit id und Pfad des Hintergrunds (None, wenn keiner da ist)."""
+        with self._sperre:
+            tid = self._stand["aktiv"]
+            if tid not in self._stand["themen"]:
+                tid = next(iter(self._stand["themen"]))
+            return self._mit_pfad(tid)
+
+    def holen(self, tid: str) -> dict:
+        with self._sperre:
+            self._pruefen(tid)
+            return self._mit_pfad(tid)
+
+    def liste(self) -> dict:
+        with self._sperre:
+            themen = []
+            for tid, thema in self._stand["themen"].items():
+                eintrag = {"id": tid, "name": thema.get("name", tid), "lage": thema.get("lage", 0.5),
+                           "oben": thema.get("oben", []), "unten": thema.get("unten", []),
+                           "hintergrund": bool(self._mit_pfad(tid)["hintergrund_pfad"]),
+                           "format": self._format(tid, thema)}
+                themen.append(eintrag)
+            return {"aktiv": self._stand["aktiv"], "grenzen": GRENZEN, "themen": themen}
+
+    def _mit_pfad(self, tid: str) -> dict:
+        thema = copy.deepcopy(self._stand["themen"][tid])
+        bild = self.ordner / tid / thema.get("hintergrund", "")
+        thema["id"] = tid
+        thema["hintergrund_pfad"] = bild if thema.get("hintergrund") and bild.is_file() else None
+        return thema
+
+    def _format(self, tid: str, thema: dict) -> list | None:
+        """Breite und Hoehe des Originals; daraus sieht die Seite, ob es etwas zu verschieben gibt."""
+        name = thema.get("original") or thema.get("hintergrund")
+        if not name:
+            return None
+        try:
+            with Image.open(self.ordner / tid / name) as bild:
+                return list(bild.size)
+        except OSError:
+            return None
+
+    # --- Aendern -----------------------------------------------------------
+
+    def anlegen(self, name: str, von: str | None = None) -> str:
+        name = _name(name)
+        with self._sperre:
+            tid = "t" + secrets.token_hex(3)
+            while tid in self._stand["themen"]:
+                tid = "t" + secrets.token_hex(3)
+            if von:
+                self._pruefen(von)
+                thema = copy.deepcopy(self._stand["themen"][von])
+                quelle = self.ordner / von
+                if quelle.is_dir():
+                    shutil.copytree(quelle, self.ordner / tid)
+            else:
+                thema = {"hintergrund": "", "original": "", "lage": 0.5, "oben": [], "unten": []}
+            thema["name"] = name
+            self._stand["themen"][tid] = thema
+            self._speichern()
+        log.info("Thema %s angelegt (%s)%s", name, tid, f" als Kopie von {von}" if von else "")
+        return tid
+
+    def aendern(self, tid: str, daten: dict) -> None:
+        with self._sperre:
+            self._pruefen(tid)
+            thema = self._stand["themen"][tid]
+            neu = dict(thema)
+            if "name" in daten:
+                neu["name"] = _name(daten["name"])
+            for seite, grenze in GRENZEN.items():
+                if seite in daten:
+                    neu[seite] = _werte(daten[seite], seite, grenze)
+            lage = daten.get("lage")
+            if lage is not None:
+                try:
+                    lage = min(1.0, max(0.0, float(lage)))
+                except (TypeError, ValueError):
+                    raise ThemenFehler("Lage muss eine Zahl von 0 bis 1 sein") from None
+            self._stand["themen"][tid] = neu
+            if lage is not None and lage != thema.get("lage", 0.5):
+                neu["lage"] = lage
+                self._zuschneiden(tid)
+            self._speichern()
+
+    def hintergrund_setzen(self, tid: str, daten: bytes) -> None:
+        if not daten:
+            raise ThemenFehler("Kein Bild empfangen")
+        try:
+            with Image.open(io.BytesIO(daten)) as quelle:
+                bild = ImageOps.exif_transpose(quelle).convert("RGB")
+        except (OSError, Image.DecompressionBombError) as fehler:
+            raise ThemenFehler(f"Bild nicht lesbar: {fehler}") from None
+        bild.thumbnail((ORIGINAL_MAX, ORIGINAL_MAX), Image.Resampling.LANCZOS)
+        with self._sperre:
+            self._pruefen(tid)
+            ordner = self.ordner / tid
+            ordner.mkdir(parents=True, exist_ok=True)
+            for alt in ordner.iterdir():  # z. B. hintergrund.png aus liview
+                if alt.name not in (ORIGINAL, HINTERGRUND):
+                    alt.unlink(missing_ok=True)
+            _jpeg(bild, ordner / ORIGINAL, 92)
+            thema = self._stand["themen"][tid]
+            thema.update(original=ORIGINAL, lage=0.5)
+            self._zuschneiden(tid)
+            self._speichern()
+        log.info("Thema %s: neuer Hintergrund %dx%d", thema.get("name"), bild.width, bild.height)
+
+    def loeschen(self, tid: str) -> None:
+        with self._sperre:
+            self._pruefen(tid)
+            if tid == self._stand["aktiv"]:
+                raise ThemenFehler("Das aktive Thema kann nicht gelöscht werden")
+            if len(self._stand["themen"]) < 2:
+                raise ThemenFehler("Das letzte Thema kann nicht gelöscht werden")
+            name = self._stand["themen"].pop(tid).get("name")
+            shutil.rmtree(self.ordner / tid, ignore_errors=True)
+            self._speichern()
+        log.info("Thema %s gelöscht", name)
+
+    def aktivieren(self, tid: str) -> None:
+        with self._sperre:
+            self._pruefen(tid)
+            self._stand["aktiv"] = tid
+            self._speichern()
+        log.info("Aktives Thema: %s", self._stand["themen"][tid].get("name"))
+
+    def _zuschneiden(self, tid: str) -> None:
+        """hintergrund.jpg aus dem Original neu schneiden (unter der Sperre aufrufen)."""
+        thema = self._stand["themen"][tid]
+        ordner = self.ordner / tid
+        if not thema.get("original") and thema.get("hintergrund"):
+            # Thema aus 0.7.0: das uebernommene Bild wird zum Original
+            alt = ordner / thema["hintergrund"]
+            if alt.is_file():
+                ziel = ordner / ("original" + alt.suffix.lower())
+                alt.replace(ziel)
+                thema["original"] = ziel.name
+        if not thema.get("original"):
+            return
+        try:
+            with Image.open(ordner / thema["original"]) as quelle:
+                bild = cover(quelle.convert("RGB"), GROESSE, thema.get("lage", 0.5))
+        except OSError as fehler:
+            raise ThemenFehler(f"Original nicht lesbar: {fehler}") from None
+        _jpeg(bild, ordner / HINTERGRUND, 90)
+        thema["hintergrund"] = HINTERGRUND
+
+    def _pruefen(self, tid: str) -> None:
+        if not isinstance(tid, str) or not ID_MUSTER.match(tid) or tid not in self._stand["themen"]:
+            raise ThemenFehler(f"Thema {tid!r} gibt es nicht")
+
+    # --- Datei -------------------------------------------------------------
+
+    def _laden(self) -> dict:
+        try:
+            stand = json.loads(self.datei.read_text(encoding="utf-8"))
+            if stand.get("themen"):
+                return stand
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as fehler:
+            log.warning("%s nicht lesbar, Standardthema wird neu angelegt: %s", self.datei, fehler)
+        self._stand = {"aktiv": STANDARD, "themen": {STANDARD: self._aus_liview()}}
+        self._speichern()
+        return self._stand
+
+    def _aus_liview(self) -> dict:
+        thema = {"name": "Standard", "hintergrund": "", "oben": [], "unten": []}
+        try:
+            optionen = json.loads((self._liview / "optionen.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            optionen = {}
+        for seite in ("oben", "unten"):
+            thema[seite] = [[w.get("name", ""), w.get("entity", "")] for w in optionen.get(f"live_{seite}", [])
+                            if isinstance(w, dict) and w.get("entity")][:GRENZEN[seite]]
+        quelle = Path(optionen.get("live_hintergrund") or self._liview / "hintergrund.jpg")
+        if quelle.is_file():
+            ziel = self.ordner / STANDARD / ("hintergrund" + quelle.suffix.lower())
+            try:
+                ziel.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(quelle, ziel)
+                thema["hintergrund"] = ziel.name
+            except OSError as fehler:
+                log.warning("Hintergrund %s nicht uebernommen: %s", quelle, fehler)
+        log.info("Thema Standard aus liview uebernommen: Hintergrund %s, %d Werte oben, %d unten",
+                 thema["hintergrund"] or "keiner", len(thema["oben"]), len(thema["unten"]))
+        return thema
+
+    def _speichern(self) -> None:
+        tmp = self.datei.with_suffix(".tmp")
+        try:
+            self.datei.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(self._stand, indent=1, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(self.datei)
+        except OSError as fehler:
+            log.warning("Themen nicht gespeichert: %s", fehler)
+
+
+def _name(name) -> str:
+    name = str(name or "").strip()
+    if not name:
+        raise ThemenFehler("Das Thema braucht einen Namen")
+    return name[:60]
+
+
+def _werte(liste, seite: str, grenze: int) -> list:
+    if not isinstance(liste, list):
+        raise ThemenFehler(f"Werte {seite}: Liste erwartet")
+    werte = []
+    for eintrag in liste:
+        if not (isinstance(eintrag, (list, tuple)) and len(eintrag) == 2):
+            raise ThemenFehler(f"Werte {seite}: [Name, Entität] erwartet")
+        name, entitaet = (str(x or "").strip() for x in eintrag)
+        if entitaet:
+            werte.append([name[:40], entitaet[:120]])
+    if len(werte) > grenze:
+        raise ThemenFehler(f"Werte {seite}: höchstens {grenze}")
+    return werte
+
+
+def _jpeg(bild: Image.Image, ziel: Path, qualitaet: int) -> None:
+    tmp = ziel.with_suffix(".tmp")
+    bild.save(tmp, "JPEG", quality=qualitaet, optimize=True)
+    tmp.replace(ziel)

@@ -1,0 +1,72 @@
+# Changelog
+
+## 0.8.0 – tvsender-ha: neues öffentliches Repository, Themen verwalten
+
+- Neuer Name **tvsender-ha**, neues öffentliches Repository `DrDoing/tvsender-ha`. Es lässt sich in HA ohne Zugriffstoken hinzufügen. Nachfolger der App „TV-Sender“; die Bilder und Videos kommen von [liview-ha](https://github.com/DrDoing/liview-ha) aus `/media/liview`.
+- Die neue App beginnt mit leerem `/data`: Die Serienkanäle bekommen ihre Nummern neu (ab 3), und das Thema „Standard“ übernimmt von liview-ha nur das Hintergrundbild (`hintergrund.jpg`). Die Werte in den Balken werden in der Verwaltung gewählt.
+- In der Verwaltung (Seitenleiste „TV-Sender“) gibt es den Abschnitt „Themen“: anlegen, kopieren, löschen, umbenennen und aktivieren. Das aktive Thema gilt ab der nächsten Sekunde, auch bei laufendem Live-Kanal.
+- Hintergrund hochladen: Das Bild wird auf 3840×2160 zugeschnitten, ein Regler verschiebt den Ausschnitt nach oben/unten bzw. links/rechts. Das Original bleibt gespeichert. Große Fotos verkleinert die Seite vor dem Hochladen.
+- Werte in den Balken aus der Liste der Entitäten von Home Assistant wählen (Suchfeld mit Vorschlägen), Anzeigename vorbelegt, Reihenfolge änderbar; oben höchstens 2, unten 6.
+- Vorschaubild des Live-Bilds je Thema mit aktuellen Werten, ohne dass der Kanal laufen muss.
+
+## 0.7.0 – Live aus tv_sender, auf der Grafikeinheit
+
+- Den Kanal „Live“ zeichnet tv_sender jetzt selbst: Hintergrund des Themas, in der Mitte das neueste Kamerabild von liview, oben und unten Balken (300 statt 540 px) mit Uhr mit Sekunden, Datum und Werten aus Home Assistant (alle 10 s aktualisiert).
+- Gezeichnet wird einmal pro Sekunde und nur die Uhr; kodiert wird auf der Grafikeinheit des Rechners (VAAPI, `h264_vaapi`), ohne Grafikeinheit mit libx264.
+- Der Kanal läuft nur, solange jemand zuschaut, und endet 2 min nach dem letzten Abruf.
+- Thema „Standard“: beim ersten Start aus den Live-Einstellungen von liview übernommen (Hintergrund, Werte oben und unten). Themen verwalten kommt mit 0.8.0.
+- Neu: Verwaltungsseite in der Seitenleiste von HA (Ingress) mit Stand, Diagnose der Grafikeinheit und Protokoll.
+- Entfallen: Einspeisung von liview (`/einspeisen/live`, `/bedarf`, `warten.ts`). Vor dem Update in liview `live_aktiv` ausschalten.
+
+## 0.6.1 – Arbeitsspeicher
+
+- Behoben: Der Sender füllte nach und nach den Arbeitsspeicher von HAOS (gemessen 16 GB nach knapp zwei Tagen). ffmpeg löschte die HLS-Stücke früherer Läufe nicht, und die Warteschleife von „Live“ schrieb ein einziges Stück ohne Ende.
+- Der Sender räumt alle 10 s selbst auf: Stücke, die in keiner Playlist mehr stehen, werden gelöscht. Pausiert ein Serienkanal, wird sein Ordner geleert.
+- Die Warteschleife von „Live“ läuft über eine ffconcat-Liste wie der Zeitraffer statt über `-stream_loop`.
+- Sicherung: Wird ein Stück größer als 200 MB, bricht der Kanal den Lauf ab und meldet einen Fehler im Log; „Live“ zeigt dann den Platzhalter.
+
+## 0.6.0 – Live nur bei Bedarf
+
+- liview rechnet den Live-Strom nur noch, solange jemand Kanal „Live“ abruft. Es fragt dazu `/einspeisen/live/bedarf` ab; der Bedarf endet 20 s nach dem letzten Abruf. Abfrage wie Einspeisung nur aus dem Netz der Add-ons.
+- Bis die Einspeisung läuft, spielt der Kanal `live/warten.ts` von liview in Schleife (das Hintergrundbild, gleiche Kodierung, nichts wird umgerechnet). Schreibt liview die Datei neu, beginnt die Schleife innerhalb von 10 s neu. Ohne die Datei bleibt es beim Platzhalter „Warte auf liview“.
+
+## 0.5.0 – Kanal je Serie
+
+- Für jede liview-Serie gibt es einen eigenen Kanal, zum Beispiel „Sonnenaufgang“, „Schwenk“ oder „Wolken“, mit den neuesten Videos dieser Serie (Option `serien_anzahl`, Standard 7). Alle Zeitraum-Renderings teilen sich den Kanal „Zeiträume“.
+- Neue Serien bekommen innerhalb einer Minute ihren Kanal. Die Nummern bleiben fest (ab 3, gemerkt unter `/data`), auch wenn später weitere Serien dazukommen.
+- Serienkanäle laufen nur, solange jemand zuschaut, und pausieren 2 min nach dem letzten Abruf. Der erste Abruf wartet, bis der Kanal läuft.
+- Kanal „Zeitraffer“ und Serienkanäle zeigen neue Videos sofort und nicht erst nach Ende der 15-min-Runde.
+- Der TS-Strom für DLNA endet, wenn 60 s lang kein neues Stück kommt.
+- Abspielseite: Bei vielen Kanälen brechen die Kacheln in eine zweite Zeile um.
+
+## 0.4.0 – Kanal „Live“
+
+- Neuer Kanal „Live“: liview setzt das Bild zusammen und schickt es als MPEG-TS per HTTP-POST an `/einspeisen/live`. Der TV-Sender wandelt nichts um, sondern schneidet den Strom mit `-c copy` in HLS-Stücke im Arbeitsspeicher.
+- Ohne Einspeisung zeigt der Kanal „Warte auf liview“. Kommt eine Einspeisung, ist das Bild nach etwa einer Sekunde umgeschaltet.
+- Angenommen werden Einspeisungen nur aus dem Netz der Add-ons, nicht aus dem Heimnetz, und nur eine zur Zeit.
+- Über DLNA aus Home Assistant ist der Kanal unter `http://<HA-IP>:8080/live/tv/tv/2.ts` erreichbar.
+
+## 0.3.0 – Anmeldung für IPTV Smarters
+
+- Xtream-Codes-Schnittstelle (`player_api.php`): IPTV-Apps wie IPTV Smarters Pro melden sich mit Server `http://<HA-IP>:8080` und beliebigem Benutzer und Passwort an.
+- Kanäle als HLS (`/live/<benutzer>/<passwort>/<nr>.m3u8`) oder als durchgehender MPEG-TS-Strom (`.ts`), je nach Einstellung der App
+
+## 0.2.1
+
+- Nach einem Neustart des Add-ons laufen die Stücknummern weiter statt bei 0 zu beginnen. Ein Fernseher, der gerade abspielt, fängt sich dadurch selbst wieder.
+
+## 0.2.0 – Abspielseite für den TV-Browser
+
+- `http://<HA-IP>:8080/` ist jetzt eine Abspielseite für den Fernseher: Vollbild-Video, oben Kanalname und Uhrzeit, unten Kanal-Kacheln.
+- Bedienung mit der Fernbedienung: ◀ ▶ Kanal wählen, OK umschalten, ▲ ▼ bzw. Programm +/− direkt umschalten. Die Leisten blenden sich nach 6 s aus.
+- Der zuletzt gewählte Kanal wird im Browser gemerkt.
+- Spielt der Browser HLS selbst ab (VIDAA), wird das genutzt; sonst hls.js (PC-Browser).
+- Steht das Bild 15 s, lädt die Seite den Kanal neu.
+
+## 0.1.0 – Etappe 1: Kanal „Zeitraffer“
+
+- Playlist `http://<HA-IP>:8080/playlist.m3u` für eine IPTV-App; die Kanal-Adressen nehmen die IP, unter der die Playlist abgerufen wurde.
+- Kanal „Zeitraffer“: die neuesten liview-Videos eines Formats als Endlosschleife, ohne Umwandeln, als HLS in 4-s-Stücken
+- Liest `index.json` von liview (ab 0.3.0); ältere liview-Versionen: Ordner `videos/`, Format per ffprobe
+- Ohne Videos zeigt der Kanal einen Hinweis statt eines Fehlers.
+- HLS-Stücke liegen im Arbeitsspeicher, nicht auf der SSD.

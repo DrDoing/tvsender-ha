@@ -1,0 +1,216 @@
+"""HTTP-Server: Abspielseite fuer den TV-Browser, Playlist fuer IPTV-Apps,
+die HLS-Dateien der Kanaele und die Verwaltungsseite (nur ueber HA-Ingress).
+
+Die Adressen in der Playlist kommen aus dem Host-Kopf der Anfrage. Wer die
+Playlist unter http://192.168.x.y:8080/playlist.m3u abruft, bekommt also
+Kanal-Adressen mit genau dieser IP, ohne dass sie irgendwo eingestellt ist.
+"""
+
+import ipaddress
+import json
+import logging
+import re
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qsl
+
+from . import xtream
+from .themen import ThemenFehler
+
+log = logging.getLogger("tv_sender.web")
+
+WEB_DIR = Path(__file__).parent / "web"
+# hls.js bringt HLS in Browser ohne eigene Unterstuetzung (PC); der VIDAA-Browser kann es selbst.
+# Das Image laedt die Datei beim Bauen; lokal geht die Anfrage ans CDN.
+HLS_JS = "hls.light.min.js"
+HLS_JS_CDN = "https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.light.min.js"
+DATEI = re.compile(r"^/([a-z0-9_-]+)/([A-Za-z0-9_]+\.(m3u8|ts))$")
+# Ein Serienkanal startet erst beim Abruf; so lange wartet die erste Playlist-Anfrage.
+START_WARTEN_S = 15
+TYPEN = {"m3u8": "application/vnd.apple.mpegurl", "ts": "video/mp2t"}
+# Die Verwaltung ist nur ueber HA-Ingress erreichbar: Der Supervisor ruft aus dem
+# Docker-Netz der Add-ons ("hassio") an und setzt X-Ingress-Path; aus dem Heimnetz nicht.
+HASSIO_NETZ = ipaddress.ip_network("172.30.32.0/23")
+VERWALTUNG = "/verwaltung/"
+THEMA = re.compile(r"^/verwaltung/themen/([a-z0-9_-]{1,40})(?:/(hintergrund|aktiv|loeschen|vorschau\.jpg))?$")
+# HA-Ingress nimmt ohnehin nicht mehr an; die Seite verkleinert grosse Bilder vor dem Hochladen.
+KOERPER_MAX = 16 * 1024 * 1024
+
+
+def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802 - Name aus http.server
+            laenge = int(self.headers.get("Content-Length") or 0)
+            if laenge > KOERPER_MAX:
+                return self.send_error(413, "Zu gross")
+            koerper = self.rfile.read(laenge) if laenge else b""
+            pfad = self.path.partition("?")[0]
+            if pfad.startswith(VERWALTUNG):
+                return self._verwaltung(pfad, koerper)
+            self.do_GET(dict(parse_qsl(koerper.decode("utf-8", "replace"))))
+
+        def do_GET(self, formular: dict | None = None):  # noqa: N802 - Name aus http.server
+            pfad, _, abfrage = self.path.partition("?")
+            if pfad.startswith(VERWALTUNG) or (pfad == "/" and self.headers.get("X-Ingress-Path")):
+                return self._verwaltung(pfad)
+            if pfad in xtream.API:
+                parameter = {**dict(parse_qsl(abfrage)), **(formular or {})}
+                antwort = xtream.api(parameter, self._host(), sender.kanaele())
+                return self._antwort(json.dumps(antwort).encode("utf-8"), "application/json")
+            strom = xtream.kanal_zu(pfad, sender)
+            if strom:
+                kanal, endung = strom
+                if endung == "m3u8":
+                    self.send_response(302)
+                    self.send_header("Location", f"/{kanal.name}/live.m3u8")
+                    return self.end_headers()
+                return self._ts_strom(kanal)
+            if pfad == "/playlist.m3u":
+                return self._antwort(_playlist(self._host(), sender.kanaele()).encode("utf-8"), "audio/x-mpegurl")
+            if pfad == "/":
+                return self._datei(WEB_DIR / "index.html", "text/html; charset=utf-8")
+            if pfad == "/kanaele.json":
+                liste = [{"nr": k.nr, "name": k.name, "titel": k.titel, "url": f"{k.name}/live.m3u8"}
+                         for k in sender.kanaele()]
+                return self._antwort(json.dumps(liste).encode("utf-8"), "application/json")
+            if pfad == "/" + HLS_JS:
+                if (WEB_DIR / HLS_JS).is_file():
+                    return self._datei(WEB_DIR / HLS_JS, "text/javascript")
+                self.send_response(302)
+                self.send_header("Location", HLS_JS_CDN)
+                return self.end_headers()
+            treffer = DATEI.match(pfad)
+            kanal = sender.finden(treffer.group(1)) if treffer else None
+            if not kanal:
+                return self.send_error(404)
+            kanal.benutzt()
+            datei = hls_root / kanal.name / treffer.group(2)
+            if treffer.group(3) == "m3u8":
+                _warten(datei)
+            self._datei(datei, TYPEN[treffer.group(3)])
+
+        def _datei(self, datei: Path, typ: str) -> None:
+            try:
+                inhalt = datei.read_bytes()
+            except OSError:
+                return self.send_error(404)
+            self._antwort(inhalt, typ)
+
+        def _ts_strom(self, kanal) -> None:
+            kanal.benutzt()
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp2t")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+
+            def schreiben(daten: bytes) -> None:
+                self.wfile.write(daten)
+                self.wfile.flush()
+
+            try:
+                xtream.ts_strom(schreiben, hls_root / kanal.name, kanal.benutzt)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                log.debug("%s: TS-Strom beendet", self.address_string())
+
+        def _verwaltung(self, pfad: str, koerper: bytes | None = None) -> None:
+            if not self._aus_ha_netz("Verwaltung"):
+                return self.send_error(403, "Nur ueber Home Assistant (Ingress)")
+            if pfad.startswith(VERWALTUNG + "themen") or pfad == VERWALTUNG + "entitaeten":
+                try:
+                    return self._themen(pfad, koerper)
+                except ThemenFehler as fehler:
+                    return self._json({"fehler": str(fehler)}, 400)
+            if pfad == "/":
+                return self._datei(WEB_DIR / "verwaltung.html", "text/html; charset=utf-8")
+            if pfad == VERWALTUNG + "status":
+                return self._json(verwaltung.status())
+            if pfad == VERWALTUNG + "diagnose":
+                return self._json(verwaltung.diagnose())
+            if pfad == VERWALTUNG + "protokoll":
+                return self._antwort(verwaltung.protokoll().encode("utf-8"), "text/plain; charset=utf-8")
+            self.send_error(404)
+
+        def _themen(self, pfad: str, koerper: bytes | None) -> None:
+            """GET liest, POST aendert; koerper ist None bei GET."""
+            themen = verwaltung.themen
+            if koerper is None:
+                if pfad == VERWALTUNG + "themen":
+                    return self._json(themen.liste())
+                if pfad == VERWALTUNG + "entitaeten":
+                    return self._json(verwaltung.entitaeten())
+                treffer = THEMA.match(pfad)
+                if treffer and treffer.group(2) == "vorschau.jpg":
+                    return self._antwort(verwaltung.vorschau(treffer.group(1)), "image/jpeg")
+                return self.send_error(405 if treffer else 404)
+            if pfad == VERWALTUNG + "themen/neu":
+                daten = _json_lesen(koerper)
+                return self._json({"id": themen.anlegen(daten.get("name"), daten.get("von"))})
+            treffer = THEMA.match(pfad)
+            if not treffer or treffer.group(2) == "vorschau.jpg":
+                return self.send_error(404)
+            tid, aktion = treffer.groups()
+            if aktion == "hintergrund":
+                themen.hintergrund_setzen(tid, koerper)
+            elif aktion == "aktiv":
+                themen.aktivieren(tid)
+            elif aktion == "loeschen":
+                themen.loeschen(tid)
+            else:
+                themen.aendern(tid, _json_lesen(koerper))
+            self._json({"ok": True})
+
+        def _json(self, daten, code: int = 200) -> None:
+            self._antwort(json.dumps(daten, ensure_ascii=False, indent=1).encode("utf-8"), "application/json", code)
+
+        def _aus_ha_netz(self, was: str) -> bool:
+            absender = ipaddress.ip_address(self.client_address[0])
+            if absender.is_loopback or absender in HASSIO_NETZ:
+                return True
+            log.warning("%s von %s abgelehnt: nur Add-ons im HA-Netz", was, absender)
+            return False
+
+        def _host(self) -> str:
+            return self.headers.get("Host") or f"{self.server.server_address[0]}:{port}"
+
+        def _antwort(self, inhalt: bytes, typ: str, code: int = 200) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", typ)
+            self.send_header("Content-Length", str(len(inhalt)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(inhalt)
+
+        def log_message(self, format, *args):  # noqa: A002 - Signatur aus http.server
+            log.debug("%s %s", self.address_string(), format % args)
+
+    httpd = ThreadingHTTPServer(("", port), Handler)
+    httpd.daemon_threads = True
+    return httpd
+
+
+def _json_lesen(koerper: bytes) -> dict:
+    try:
+        daten = json.loads(koerper.decode("utf-8")) if koerper else {}
+    except ValueError:
+        raise ThemenFehler("JSON erwartet") from None
+    if not isinstance(daten, dict):
+        raise ThemenFehler("JSON-Objekt erwartet")
+    return daten
+
+
+def _warten(datei: Path) -> None:
+    ende = time.monotonic() + START_WARTEN_S
+    while not datei.is_file() and time.monotonic() < ende:
+        time.sleep(0.5)
+
+
+def _playlist(host: str, kanaele: list) -> str:
+    zeilen = ["#EXTM3U"]
+    for kanal in kanaele:
+        zeilen.append(f'#EXTINF:-1 tvg-id="tv_sender.{kanal.name}" tvg-name="{kanal.titel}" tvg-chno="{kanal.nr}" '
+                      f'group-title="liview",{kanal.titel}')
+        zeilen.append(f"http://{host}/{kanal.name}/live.m3u8")
+    return "\n".join(zeilen) + "\n"
+

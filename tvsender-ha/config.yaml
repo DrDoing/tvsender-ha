@@ -1,0 +1,36 @@
+name: tvsender-ha
+version: "0.8.0"
+slug: tvsender_ha
+description: Bilder und Zeitraffer von liview-ha als IPTV-Kanäle für den Fernseher
+url: https://github.com/DrDoing/tvsender-ha
+arch:
+  - amd64
+init: false
+startup: application
+boot: auto
+tmpfs: true
+# Grafikeinheit (/dev/dri) fuer h264_vaapi, Werte aus HA fuer die Balken des Live-Kanals
+video: true
+homeassistant_api: true
+# Verwaltungsseite in der Seitenleiste von HA; derselbe Server wie Playlist und Kanaele
+ingress: true
+ingress_port: 8080
+panel_icon: mdi:television-classic
+panel_title: TV-Sender
+ports:
+  8080/tcp: 8080
+ports_description:
+  8080/tcp: Abspielseite, Playlist und Xtream-Anmeldung (Server http://<HA-IP>:8080)
+map:
+  - type: media
+    read_only: true
+options:
+  liview_path: /media/liview
+  zeitraffer_anzahl: 10
+  serien_anzahl: 7
+  log_level: info
+schema:
+  liview_path: str
+  zeitraffer_anzahl: int(1,100)
+  serien_anzahl: int(1,100)
+  log_level: list(debug|info|warning|error)
