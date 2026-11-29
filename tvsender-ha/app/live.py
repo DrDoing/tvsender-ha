@@ -15,6 +15,8 @@ import threading as _threading
 import subprocess
 import threading
 import time
+
+import numpy as np
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -163,35 +165,32 @@ class Live(Kanal):
         verbindung = None
         self.zustand["laeuft_seit"] = datetime.now().astimezone().isoformat(timespec="seconds")
         programm = mischer.Programm(self.szene, self._liview)
-        bilder, neu_ab = 0, 0.0
-        sicht = memoryview(programm.voll)
+        ausgabe = None
         try:
             verbindung, _ = server.accept()  # ffmpeg verbindet sich beim Oeffnen der Eingaben
             verbindung.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, PUFFER)
             start = time.monotonic()
-            while not self.stop.is_set() and self.aktiv():
-                jetzt = time.monotonic()
-                if jetzt >= neu_ab:  # neues Bild nur, wenn das Programm es verlangt (Video 40 ms, sonst bis 1 s)
-                    thema = self._thema()  # ein Themenwechsel wirkt mit dem naechsten Bild
-                    self.werte.beobachten([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
-                    ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
-                    self.zustand["radio"] = dict(ton.zustand)
-                    neu_ab = jetzt + programm.bild(datetime.now().astimezone(), thema, self.werte) - 0.005
-                    self.zustand["programm"] = dict(programm.zustand)
-                # Feste 25 Bilder/s seit dem Start: Bild n gehoert zu n/25 s. Wer zu spaet kommt, schreibt das
-                # Bild mehrfach, damit das Bild nicht hinter dem Ton (der im Takt der Uhr laeuft) zurueckfaellt.
-                soll = int((time.monotonic() - start) * FPS) + 1
-                if soll - bilder > 1:
-                    self.zustand["verspaetet"] += soll - bilder - 1
-                for _ in range(max(1, min(soll - bilder, 2 * FPS))):
-                    verbindung.sendall(sicht)
-                    bilder += 1
-                warten = start + bilder / FPS - time.monotonic()
+            ausgabe = _Ausgabe(verbindung, programm.voll.size, self.zustand)
+            while not self.stop.is_set() and self.aktiv() and ausgabe.fehler is None:
+                thema = self._thema()  # ein Themenwechsel wirkt mit dem naechsten Bild
+                self.werte.beobachten([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
+                ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
+                self.zustand["radio"] = dict(ton.zustand)
+                beginn = time.monotonic()
+                takt = programm.bild(datetime.now().astimezone(), thema, self.werte)
+                ausgabe.uebergeben(programm.voll, bewegt=takt < 1)
+                self.zustand["programm"] = dict(programm.zustand)
+                # Das Senden laeuft im eigenen Faden; hier nur bis zum naechsten Bild des Programms warten
+                warten = beginn + takt - time.monotonic()
                 if warten > 0:
-                    time.sleep(warten)
+                    self.stop.wait(warten)
+            if ausgabe.fehler is not None:
+                raise ausgabe.fehler
         except OSError as fehler:  # auch socket.timeout, wenn ffmpeg sich nicht verbindet
             log.error("Live: ffmpeg ausgestiegen: %s", fehler)
         finally:
+            if ausgabe:
+                ausgabe.beenden()
             for s in (verbindung, server):
                 try:
                     if s:
@@ -226,3 +225,57 @@ def _ffmpeg_meldungen(stderr) -> None:
                 log.warning("ffmpeg: %s", text)
     except (OSError, ValueError):
         pass
+
+
+class _Ausgabe:
+    """Schickt im festen Takt von 25 Bildern/s das jeweils neueste fertige Bild an ffmpeg.
+
+    Eigener Faden mit drei Puffern: Waehrend einer gesendet wird, kann das Programm schon das naechste
+    Bild rechnen. Kommt kein neues Bild rechtzeitig, geht das letzte noch einmal (bei Standbildern gewollt);
+    waehrend Video oder Ueberblendung zaehlt das als "wiederholt". Die Zahl der Bilder folgt immer der Uhr,
+    damit das Bild nicht hinter dem Ton zurueckfaellt.
+    """
+
+    def __init__(self, verbindung, groesse: int, zustand: dict):
+        self.verbindung, self.zustand = verbindung, zustand
+        self.puffer = [np.zeros(groesse, np.uint8) for _ in range(3)]
+        self.fehler: OSError | None = None
+        self._sperre = threading.Lock()
+        self._bereit, self._in_arbeit, self._version, self._bewegt = 0, None, 0, False
+        self._ende = threading.Event()
+        self._faden = threading.Thread(target=self._senden, name="live-ausgabe", daemon=True)
+        self._faden.start()
+
+    def uebergeben(self, bild, bewegt: bool) -> None:
+        with self._sperre:
+            frei = next(i for i in range(3) if i not in (self._bereit, self._in_arbeit))
+        np.copyto(self.puffer[frei], bild)
+        with self._sperre:
+            self._bereit, self._version, self._bewegt = frei, self._version + 1, bewegt
+
+    def beenden(self) -> None:
+        self._ende.set()
+        self._faden.join(5)
+
+    def _senden(self) -> None:
+        start, bilder, zuletzt = time.monotonic(), 0, None
+        try:
+            while not self._ende.is_set():
+                with self._sperre:
+                    nr, version, bewegt = self._bereit, self._version, self._bewegt
+                    self._in_arbeit = nr
+                if version == zuletzt and bewegt:
+                    self.zustand["verspaetet"] += 1  # bei Bewegung wiederholt: sichtbares Ruckeln
+                zuletzt = version
+                self.verbindung.sendall(memoryview(self.puffer[nr]))
+                with self._sperre:
+                    self._in_arbeit = None
+                bilder += 1
+                # Hinter der Uhr: sofort weiter (dasselbe oder ein neues Bild), sonst bis zum naechsten Takt warten
+                warten = start + bilder / FPS - time.monotonic()
+                if warten > 0:
+                    self._ende.wait(warten)
+                elif warten < -2:  # mehr als 2 s hinterher: nicht alles nachholen
+                    start = time.monotonic() - bilder / FPS
+        except OSError as fehler:
+            self.fehler = fehler

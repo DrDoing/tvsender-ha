@@ -220,6 +220,7 @@ class Programm:
         self._ablauf_schluessel = None
         self._letzte_mitte: np.ndarray | None = None
         self._balken_gesetzt = None
+        self._letzter_aufruf: float | None = None
         self.zustand: dict = {"abschnitt": None, "nr": 0, "von": 0, "video_stockt": 0, "blende": False}
 
     # Bilder nur bei neuem Schluessel nach nv12 umrechnen
@@ -255,7 +256,14 @@ class Programm:
                 self._blende = blende = None
                 t = 1.0
         akt = self._akt
-        mitte = akt.mitte(thema, 2 if (blende and akt.bewegt) else 1)
+        # Video nach der Uhr: so viele Bilder weiter, wie seit dem letzten Aufruf faellig waren (1 bei 25/s,
+        # 2 bei Ueberblendungen mit 12,5/s, mehr, wenn das Rechnen einmal zu lange gedauert hat)
+        jetzt_m = time.monotonic()
+        schritte = 1
+        if self._letzter_aufruf is not None:
+            schritte = max(1, min(10, round((jetzt_m - self._letzter_aufruf) * FPS)))
+        self._letzter_aufruf = jetzt_m
+        mitte = akt.mitte(thema, schritte if akt.bewegt else 1)
         if blende:
             mitte = self._mische_mitte(blende["mitte"], mitte, t)
         self._letzte_mitte = mitte

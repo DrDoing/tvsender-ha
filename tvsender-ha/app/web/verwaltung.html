@@ -99,7 +99,7 @@ async function stand() {
   const werte = l => (l || []).map(w => esc(w[0]) + " (" + esc(w[1]) + ")").join("<br>") || "–";
   $("stand").innerHTML = zeile("Version", esc(s.version)) + zeile("Grafikeinheit", janein(s.grafikeinheit)) +
     zeile("Live", s.live.aktiv ? "läuft seit " + esc(s.live.laeuft_seit) + ", " + esc(s.live.kodierung) : "aus (startet beim Abruf)") +
-    zeile("Verspätete Bilder", esc(s.live.verspaetet)) +
+    zeile("Wiederholte Bilder", esc(s.live.verspaetet) + ' <span class="leise">(bei Video/Überblendung, sollte 0 bleiben)</span>') +
     (s.live.programm ? zeile("Ablauf", `${esc(s.live.programm.nr)}/${esc(s.live.programm.von)} ${esc(s.live.programm.abschnitt)}` +
       (s.live.programm.blende ? " (Überblendung)" : "") +
       (s.live.programm.video_stockt ? ` <span class="nein">Video stockte ${esc(s.live.programm.video_stockt)}×</span>` : "")) : "") +
@@ -280,7 +280,11 @@ $("themen").onclick = async ev => {
   const id = knopf.closest(".thema").dataset.id, t = liste.themen.find(x => x.id === id);
   melden("tfehler", "", true);
   try {
-    if (knopf.dataset.tun === "bearbeiten") return verwerfen() && oeffnen(id);
+    if (knopf.dataset.tun === "bearbeiten") {
+      if (!verwerfen()) return;
+      await themenLaden();  // aktuellen Stand holen, damit ein altes Fenster nichts ueberschreibt
+      return oeffnen(id);
+    }
     if (knopf.dataset.tun === "aktiv") await post(`verwaltung/themen/${id}/aktiv`);
     if (knopf.dataset.tun === "kopieren") {
       if (!verwerfen()) return;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4 – Videos ohne Ruckeln
+
+- Behoben: Videos im Live-Kanal ruckelten. Rechnen und Senden liefen nacheinander; dauerte beides länger als 40 ms, ging dasselbe Bild mehrfach hinaus und das Video rückte zu langsam vor. Jetzt schickt ein eigener Faden im festen Takt das jeweils neueste fertige Bild, während das nächste schon gerechnet wird, und Videos rücken nach der Uhr vor.
+- Verwaltung: Der Zähler heißt jetzt „Wiederholte Bilder“ und zählt nur Wiederholungen während Video oder Überblendung (sollte 0 bleiben).
+- Verwaltung: Beim Öffnen eines Themas lädt der Editor den aktuellen Stand, damit ein länger offenes Fenster keine neueren Änderungen überschreibt.
+
 ## 0.9.3 – Live flüssig
 
 - Behoben: Mit 0.9.2 lief Live, aber ffmpeg nahm nur etwa 5 der 25 Bilder pro Sekunde ab (zu viele verspätete Bilder). Die Bilder (je 12 MB) gehen jetzt über eine lokale TCP-Verbindung mit großem Puffer statt durch eine Pipe.
