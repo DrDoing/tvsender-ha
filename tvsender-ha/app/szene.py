@@ -87,7 +87,8 @@ def _mtime(pfad: Path | None) -> float | None:
 
 class Szene:
     def __init__(self, liview: Path):
-        self.kamera_pfad = liview / "latest.jpg"
+        # liview-ha: latest-any.jpg = neuestes Bild (nachts grau), latest.jpg = letztes Farbbild (aeltere Versionen nur dieses)
+        self.kamera_pfade = (liview / "latest-any.jpg", liview / "latest.jpg")
         self._hintergrund_schluessel = None
         self._hintergrund: Image.Image | None = None
         self._kamera_schluessel = None
@@ -121,6 +122,12 @@ class Szene:
         schluessel = ("hintergrund", self._hintergrund_schluessel)
         return self._merken("hintergrund", schluessel,
                             lambda: self._hintergrund.crop((0, MITTE[0], BREITE, MITTE[1])))
+
+    def mitte_video(self, thema: dict, zeilen: tuple, frei_ab: int) -> tuple:
+        """Hintergrund-Mittelfeld fuer ein Video; `zeilen` (z. B. Serie, Datum) rechts unten im Rand ab x=`frei_ab`."""
+        self._hintergrund_laden(thema.get("hintergrund_pfad"))
+        schluessel = ("video", self._hintergrund_schluessel, zeilen, frei_ab)
+        return self._merken("video", schluessel, lambda: self._video_rand_zeichnen(zeilen, frei_ab))
 
     def zeichnen(self, jetzt: datetime, thema: dict, werte, art: str = "kamera") -> Image.Image:
         """Ganzes Bild (fuer die Vorschau der Verwaltung)."""
@@ -162,7 +169,8 @@ class Szene:
         self._hintergrund = bild
 
     def _kamera_laden(self) -> None:
-        stand = _mtime(self.kamera_pfad)
+        # Das neuere der beiden Bilder; ohne latest-any.jpg (liview-ha alt) bleibt es beim Farbbild.
+        pfad, stand = max(((p, _mtime(p)) for p in self.kamera_pfade), key=lambda e: e[1] or 0.0)
         if stand == self._kamera_schluessel:
             return
         self._kamera_schluessel = stand
@@ -170,7 +178,7 @@ class Szene:
             self._kamera = None
             return
         try:
-            with Image.open(self.kamera_pfad) as quelle:
+            with Image.open(pfad) as quelle:
                 quelle.draft("RGB", (quelle.width // 2, quelle.height // 2))  # JPEG gleich halb gross dekodieren
                 bild = quelle.convert("RGB")
         except OSError as fehler:
@@ -189,6 +197,20 @@ class Szene:
             stand = datetime.fromtimestamp(self._kamera_schluessel).strftime("%H:%M")
             ImageDraw.Draw(mitte).text((BREITE - RAND, mitte.height - 24), f"Kamerabild {stand}", font=schrift(40),
                                        fill=GRAU, anchor="rs", stroke_width=3, stroke_fill=(0, 0, 0))
+        return mitte
+
+    def _video_rand_zeichnen(self, zeilen: tuple, frei_ab: int) -> Image.Image:
+        mitte = self._hintergrund.crop((0, MITTE[0], BREITE, MITTE[1]))
+        d = ImageDraw.Draw(mitte)
+        platz = BREITE - RAND - frei_ab - 30  # rechtsbuendig wie beim Kamerabild, mit Abstand zum Video
+        groesse = 40
+        while groesse > 24 and max(d.textlength(z, font=schrift(groesse)) for z in zeilen) > platz:
+            groesse -= 2
+        y = mitte.height - 24
+        for zeile in reversed(zeilen):  # von unten nach oben
+            d.text((BREITE - RAND, y), zeile, font=schrift(groesse), fill=GRAU, anchor="rs",
+                   stroke_width=3, stroke_fill=(0, 0, 0))
+            y -= round(groesse * 1.3)
         return mitte
 
     def _balken_zeichnen(self, jetzt: datetime, oben: tuple, unten: tuple) -> Image.Image:

@@ -1,8 +1,8 @@
 # tvsender-ha
 
-Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
+Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.9.4**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.9.5**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -87,7 +87,7 @@ Hinweise für den Hisense Canvas (VIDAA): DLNA weckt ihn auch aus dem Kunst-Modu
 
 ## Kanal „Live“
 
-tvsender-ha zeichnet das Bild selbst: Hintergrund des Themas, in der Mitte das neueste Kamerabild von liview-ha (`latest.jpg`), oben und unten Balken mit Uhr (Stunden und Minuten), Datum und Werten aus Home Assistant, dazu auf Wunsch ein Radiosender als Ton. Gezeichnet wird einmal pro Sekunde, kodiert auf der Grafikeinheit (VAAPI, `h264_vaapi`); ohne Grafikeinheit mit libx264. Der Kanal rechnet nur, solange jemand zuschaut, und endet 2 min nach dem letzten Abruf. Wie jeder HLS-Strom läuft er am Fernseher etwa 14 s hinter der Wirklichkeit, deshalb zeigt die Uhr keine Sekunden.
+tvsender-ha zeichnet das Bild selbst: Hintergrund des Themas, in der Mitte das neueste Kamerabild von liview-ha (`latest-any.jpg`, nachts also grau; mit älteren liview-ha-Versionen das letzte Farbbild `latest.jpg`), oben und unten Balken mit Uhr (Stunden und Minuten), Datum und Werten aus Home Assistant, dazu auf Wunsch ein Radiosender als Ton. Gezeichnet wird einmal pro Sekunde, kodiert auf der Grafikeinheit (VAAPI, `h264_vaapi`); ohne Grafikeinheit mit libx264. Der Kanal rechnet nur, solange jemand zuschaut, und endet 2 min nach dem letzten Abruf. Wie jeder HLS-Strom läuft er am Fernseher etwa 14 s hinter der Wirklichkeit, deshalb zeigt die Uhr keine Sekunden.
 
 ## Verwaltung
 
@@ -95,6 +95,6 @@ In der Seitenleiste von Home Assistant unter „TV-Sender“ (Ingress): Stand mi
 
 **Themen:** Ein Thema legt fest, wie „Live“ aussieht: Hintergrundbild und bis zu 2 Werte im Balken oben und 6 unten. Themen lassen sich anlegen, kopieren, löschen und aktivieren; das aktive Thema gilt ab der nächsten Sekunde, auch wenn gerade jemand zuschaut. Ein hochgeladenes Bild wird auf 3840×2160 zugeschnitten, ein Regler verschiebt den Ausschnitt; das Original bleibt erhalten. Die Werte werden aus der Liste der Entitäten von Home Assistant gewählt; Zeitstempel erscheinen als Uhrzeit, Wetterlagen auf Deutsch, und zu jeder Wetter-Entität gibt es Höchst- und Tiefstwert von heute und morgen. Das Vorschaubild zeigt das Live-Bild des Themas mit aktuellen Werten, ohne dass der Kanal laufen muss.
 
-**Ablauf:** Ein Thema kann einen Ablauf haben, der in Schleife läuft, z. B. *Vollbild* 20 s → *Kamerabild* 60 s → *Videos* (Serie „Sonnenaufgang“, die 2 neuesten) → *Kamerabild* 60 s. *Vollbild* zeigt nur das Hintergrundbild, auch dort, wo sonst die Balken sind; *Videos* wählt aus liview-ha nach Serie und Auswahl (neueste, von heute, von gestern, Favoriten, ab n Sternen, zufällig). Videos erscheinen ganz, links und rechts mit dem Hintergrund. Zwischen den Abschnitten wird überblendet. Ohne Ablauf zeigt Live dauerhaft das Kamerabild.
+**Ablauf:** Ein Thema kann einen Ablauf haben, der in Schleife läuft, z. B. *Vollbild* 20 s → *Kamerabild* 60 s → *Videos* (Serie „Sonnenaufgang“, die 2 neuesten) → *Kamerabild* 60 s. *Vollbild* zeigt nur das Hintergrundbild, auch dort, wo sonst die Balken sind; *Videos* wählt aus liview-ha nach Serie und Auswahl (neueste, von heute, von gestern, Favoriten, ab n Sternen, zufällig). Videos erscheinen ganz, links und rechts mit dem Hintergrund; rechts unten stehen Serie und Aufnahmetag. Zwischen den Abschnitten wird überblendet. Ohne Ablauf zeigt Live dauerhaft das Kamerabild.
 
 **Radio:** Im Thema lässt sich ein Sender aus dem Senderverzeichnis [radio-browser.info](https://www.radio-browser.info) suchen, im Browser probehören und mit einer Lautstärke wählen. Ohne Sender hat Live eine stille Tonspur. Die Suche geht von der App aus an radio-browser.info; übertragen wird nur der Suchbegriff. Der Ton hat dieselbe Verzögerung wie das Bild. Beim ersten Start entsteht das Thema „Standard“ mit dem Hintergrundbild von liview-ha. Abgelegt wird alles unter `/data` der App und ist damit im HA-Backup.

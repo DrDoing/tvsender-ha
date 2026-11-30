@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.5 – Kamerabild auch nachts, Videos beschriftet
+
+- Das Kamerabild zeigt jetzt immer das neueste Bild der Kamera, nachts also das Graubild (Infrarot). Es kommt aus `latest-any.jpg` von liview-ha; gibt es diese Datei nicht (ältere liview-ha), bleibt es wie bisher beim letzten Farbbild `latest.jpg`.
+- Videos im Ablauf tragen rechts unten im Rand neben dem Video die Serie und den Aufnahmetag (z. B. „Sonnenaufgang 30.11.2026“, bei Zeiträumen „Zeitraum 13:30–15:00“), so wie das Kamerabild seine Uhrzeit.
+
 ## 0.9.4 – Videos ohne Ruckeln
 
 - Behoben: Videos im Live-Kanal ruckelten. Rechnen und Senden liefen nacheinander; dauerte beides länger als 40 ms, ging dasselbe Bild mehrfach hinaus und das Video rückte zu langsam vor. Jetzt schickt ein eigener Faden im festen Takt das jeweils neueste fertige Bild, während das nächste schon gerechnet wird, und Videos rücken nach der Uhr vor.

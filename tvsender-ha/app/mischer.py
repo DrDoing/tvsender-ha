@@ -16,6 +16,7 @@ der Live-ffmpeg stempelt die Bilder nach Uhr und fuellt mit fps=25 auf (Machbark
 
 import logging
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -23,7 +24,7 @@ import time
 import numpy as np
 
 from . import gpu, quelle
-from .sender import gruppe
+from .sender import ZEITRAUM, gruppe, titel
 from .szene import BALKEN, BREITE, HOEHE, MITTE
 
 log = logging.getLogger("tv_sender.mischer")
@@ -35,6 +36,16 @@ TAKT_VIDEO, TAKT_BLENDE, TAKT_STEHEND = 1 / FPS, 2 / FPS, 1.0
 TYPEN = ("vollbild", "kamera", "video")
 UEBERBLENDUNG_S = 2.0
 VIDEO_PUFFER = 4                       # dekodierte Bilder auf Vorrat
+
+
+def beschriftung(video: quelle.Video) -> tuple:
+    """Zeilen neben einem Video: Serie und Aufnahmetag, z. B. ("Sonnenaufgang", "30.11.2026")."""
+    zeitraum = re.fullmatch(ZEITRAUM + r"-(\d\d)(\d\d)-(\d\d)(\d\d)", video.serie)
+    serie = (f"Zeitraum {zeitraum[1]}:{zeitraum[2]}–{zeitraum[3]}:{zeitraum[4]}" if zeitraum
+             else titel(gruppe(video.serie)))
+    tag = re.match(r"(\d{4})-(\d\d)-(\d\d)_", video.pfad.name)  # liview-Namen beginnen mit dem Aufnahmetag
+    datum = f"{tag[3]}.{tag[2]}.{tag[1]}" if tag else video.zeitpunkt.strftime("%d.%m.%Y")
+    return (serie, datum)
 
 
 # --- Bilder ---------------------------------------------------------------------
@@ -124,8 +135,9 @@ class VideoAbschnitt:
         return self._ende.is_set() and self._bilder.empty()
 
     def mitte(self, thema: dict, schritte: int = 1) -> np.ndarray:
-        if self._basis is None:  # Hintergrund-Mittelfeld, das Video kommt in die Mitte
-            self._basis = self.programm.nv12_aus(self.programm.szene.mitte(thema, "hintergrund")).copy()
+        if self._basis is None:  # Hintergrund-Mittelfeld mit Serie und Datum im Rand, das Video kommt in die Mitte
+            szene = self.programm.szene
+            self._basis = self.programm.nv12_aus(szene.mitte_video(thema, beschriftung(self.video), VX + VW)).copy()
         roh = None
         for _ in range(schritte):
             try:
