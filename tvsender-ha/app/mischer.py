@@ -127,9 +127,11 @@ class VideoAbschnitt:
         self._ende = threading.Event()
         self._basis: np.ndarray | None = None
         self._gezeigt = 0
+        self._faden: threading.Thread | None = None
 
     def starten(self) -> None:
-        threading.Thread(target=self._lesen, name="video-dekoder", daemon=True).start()
+        self._faden = threading.Thread(target=self._lesen, name="video-dekoder", daemon=True)
+        self._faden.start()
 
     def fertig(self) -> bool:
         return self._ende.is_set() and self._bilder.empty()
@@ -161,6 +163,19 @@ class VideoAbschnitt:
         prozess = self._prozess
         if prozess and prozess.poll() is None:
             prozess.kill()
+        # Ein beendeter Abschnitt wird nie wieder gezeigt (jede Runde baut neue): Mittelfeld (9 MB) und
+        # vorgelesene Bilder (je 6 MB) gleich loslassen, nicht erst mit der Runde
+        self._basis = None
+        while True:
+            try:
+                self._bilder.get_nowait()
+            except queue.Empty:
+                break
+
+    def warten(self, sekunden: float) -> None:
+        """Bis der Dekoder-Faden zu Ende ist (nach beenden(); er haelt den Abschnitt und damit das Programm)."""
+        if self._faden is not None:
+            self._faden.join(sekunden)
 
     def _lesen(self) -> None:
         groesse = VW * MH * 3 // 2
@@ -245,8 +260,19 @@ class Programm:
         return alt[1]
 
     def beenden(self) -> None:
-        if self._akt:
-            self._akt.beenden()
+        """Am Ende des Live-Laufs: alle Abschnitte beenden und die grossen Puffer loslassen.
+
+        Die Abschnitte verweisen auf das Programm zurueck (Zyklus); ohne das Aufraeumen blieben Puffer,
+        Mittelfelder und Zwischenbilder (zusammen mehrere 100 MB) liegen, bis Python zufaellig aufraeumt.
+        """
+        abschnitte = [*self._abschnitte, *([self._akt] if self._akt else [])]
+        for abschnitt in abschnitte:
+            abschnitt.beenden()
+        for abschnitt in abschnitte:
+            if isinstance(abschnitt, VideoAbschnitt):
+                abschnitt.warten(2)
+        self._abschnitte, self._akt, self._blende, self._letzte_mitte = [], None, None, None
+        self._nv12.clear()
 
     def bild(self, jetzt, thema: dict, werte) -> float:
         """Das ganze Bild fuer jetzt nach self.voll schreiben; liefert, wie lange es gilt (s)."""

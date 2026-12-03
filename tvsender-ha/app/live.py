@@ -205,7 +205,9 @@ class Live(Kanal):
             ton.beenden()
             self._radio = None
             self.zustand.update(laeuft_seit=None, radio=None, programm=None)
-            # Die Zwischenbilder (je 25 MB) nicht ueber den Leerlauf hinweg behalten
+            # Programm, Sende-Puffer und Zwischenbilder (zusammen mehrere 100 MB) nicht ueber den Leerlauf
+            # hinweg behalten: erst alle Verweise loslassen, dann an das System zurueckgeben
+            programm = ausgabe = None
             self.szene = Szene(self._liview)
             speicher_freigeben()
         dauer = time.monotonic() - start

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.6 – Speicher nach Live wieder frei
+
+- Behoben: Nach dem Ende eines Live-Laufs behielt die App rund 500 MB, bis zum nächsten Neustart. Bilder, Puffer und Video-Abschnitte werden jetzt beim Ende vollständig losgelassen und an das System zurückgegeben.
+- Während eines Laufs gibt ein Video seinen Speicher frei, sobald es zu Ende ist, nicht erst am Ende der Runde.
+
 ## 0.9.5 – Kamerabild auch nachts, Videos beschriftet
 
 - Das Kamerabild zeigt jetzt immer das neueste Bild der Kamera, nachts also das Graubild (Infrarot). Es kommt aus `latest-any.jpg` von liview-ha; gibt es diese Datei nicht (ältere liview-ha), bleibt es wie bisher beim letzten Farbbild `latest.jpg`.
