@@ -7,8 +7,11 @@ Ablage unter /data (bleibt bei Updates erhalten, ist im HA-Backup):
 
 Ein Thema: {"name", "hintergrund", "original", "lage", "oben": [[name, entitaet]],
 "unten": [...], "radio": {"name", "url", ...} oder null, "lautstaerke": 0..100,
-"ablauf": [{"typ": "vollbild"|"kamera", "dauer": s} | {"typ": "video", "serie", "auswahl", "anzahl", "sterne"}],
-"ueberblendung_s": s}. Ohne Ablauf zeigt Live dauerhaft das Kamerabild (mischer.py).
+"ablauf": [{"typ": "vollbild"|"kamera", "dauer": s} | {"typ": "video", "serie", "auswahl", "anzahl", "sterne"}
+           | {"typ": "kalender", "ordner", "erster_tag"} | {"typ": "fotos", "ordner", "tage", "dauer"}],
+"ueberblendung_s": s, "balken": true|false (Uhr und Werte oben und unten),
+"eigener_kanal": true|false (das Thema laeuft als eigener Kanal, unabhaengig von Live)}.
+Ohne Ablauf zeigt Live dauerhaft das Kamerabild (mischer.py); Kalender und Fotos: kalender.py.
 Oben passen hoechstens 2 Werte in den Balken, unten 6.
 
 Beim ersten Start entsteht das Thema "standard": Hintergrund ist hintergrund.jpg
@@ -41,6 +44,8 @@ ORIGINAL = "original.jpg"
 LAUTSTAERKE = 50
 RADIO_FELDER = ("name", "url", "codec", "bitrate", "land", "favicon", "uuid")
 ABLAUF_MAX = 20
+TYPEN = ("vollbild", "kamera", "video", "kalender", "fotos")
+FOTO_TAGE = ("heute", "bisher")
 SERIE_MUSTER = re.compile(r"^[a-z0-9-]{1,60}$")
 
 
@@ -90,10 +95,16 @@ class Themen:
                            "oben": thema.get("oben", []), "unten": thema.get("unten", []),
                            "radio": thema.get("radio"), "lautstaerke": thema.get("lautstaerke", LAUTSTAERKE),
                            "ablauf": thema.get("ablauf", []), "ueberblendung_s": thema.get("ueberblendung_s", 2.0),
+                           "balken": thema.get("balken", True), "eigener_kanal": thema.get("eigener_kanal", False),
                            "hintergrund": bool(self._mit_pfad(tid)["hintergrund_pfad"]),
                            "format": self._format(tid, thema)}
                 themen.append(eintrag)
             return {"aktiv": self._stand["aktiv"], "grenzen": GRENZEN, "themen": themen}
+
+    def mit_kanal(self) -> list[str]:
+        """ids der Themen, die als eigener Kanal laufen."""
+        with self._sperre:
+            return [tid for tid, thema in self._stand["themen"].items() if thema.get("eigener_kanal")]
 
     def _mit_pfad(self, tid: str) -> dict:
         thema = copy.deepcopy(self._stand["themen"][tid])
@@ -150,6 +161,9 @@ class Themen:
                 neu["radio"] = _radio(daten["radio"])
             if "ablauf" in daten:
                 neu["ablauf"] = _ablauf(daten["ablauf"])
+            for schalter in ("balken", "eigener_kanal"):
+                if schalter in daten:
+                    neu[schalter] = bool(daten[schalter])
             if "ueberblendung_s" in daten:
                 try:
                     neu["ueberblendung_s"] = round(max(0.0, min(10.0, float(daten["ueberblendung_s"]))), 1)
@@ -316,11 +330,14 @@ def _ablauf(liste) -> list:
         raise ThemenFehler(f"Ablauf: höchstens {ABLAUF_MAX} Elemente")
     ablauf = []
     for nr, e in enumerate(liste, 1):
-        if not isinstance(e, dict) or e.get("typ") not in ("vollbild", "kamera", "video"):
-            raise ThemenFehler(f"Ablauf, Element {nr}: Typ vollbild, kamera oder video erwartet")
+        if not isinstance(e, dict) or e.get("typ") not in TYPEN:
+            raise ThemenFehler(f"Ablauf, Element {nr}: Typ {', '.join(TYPEN)} erwartet")
         try:
             if e["typ"] in ("vollbild", "kamera"):
                 ablauf.append({"typ": e["typ"], "dauer": max(0, min(3600, int(e.get("dauer") or 0)))})
+                continue
+            if e["typ"] in ("kalender", "fotos"):
+                ablauf.append(_kalender_element(e, nr))
                 continue
             serie = str(e.get("serie") or "alle")
             auswahl = str(e.get("auswahl") or "neueste")
@@ -336,6 +353,23 @@ def _ablauf(liste) -> list:
         except (TypeError, ValueError):
             raise ThemenFehler(f"Ablauf, Element {nr}: Zahl erwartet") from None
     return ablauf
+
+
+def _kalender_element(e: dict, nr: int) -> dict:
+    from .kalender import erster_tag_gueltig, ordner_gueltig
+    ordner = str(e.get("ordner") or "").strip().strip("/")
+    if not ordner_gueltig(ordner):
+        raise ThemenFehler(f"Ablauf, Element {nr}: Ordner unter /media angeben, z. B. adventskalender")
+    if e["typ"] == "kalender":
+        erster = str(e.get("erster_tag") or "12-01").strip()
+        if not erster_tag_gueltig(erster):
+            raise ThemenFehler(f"Ablauf, Element {nr}: erster Tag als MM-TT, z. B. 12-01")
+        return {"typ": "kalender", "ordner": ordner, "erster_tag": erster}
+    tage = str(e.get("tage") or "heute")
+    if tage not in FOTO_TAGE:
+        raise ThemenFehler(f"Ablauf, Element {nr}: Tage {' oder '.join(FOTO_TAGE)}")
+    return {"typ": "fotos", "ordner": ordner, "tage": tage,
+            "dauer": round(max(1.0, min(600.0, float(e.get("dauer") or 8))), 1)}
 
 
 def _radio(radio) -> dict | None:

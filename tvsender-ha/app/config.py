@@ -15,6 +15,8 @@ HLS_ROOT = Path(os.environ.get("TV_SENDER_HLS", "/tmp/hls"))
 PORT = int(os.environ.get("TV_SENDER_PORT", "8080"))
 # Bleibt ueber Neustarts und Updates erhalten (Kanalnummern der Serien).
 DATEN = Path(os.environ.get("TV_SENDER_DATEN", "/data"))
+# Medienordner von HA (nur lesen); Kalender und Fotos liegen in Unterordnern, im Thema eingestellt.
+MEDIEN = Path(os.environ.get("TV_SENDER_MEDIEN", "/media"))
 
 
 @dataclass(frozen=True)

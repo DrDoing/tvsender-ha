@@ -51,6 +51,9 @@
     <h3>Hintergrund</h3>
     <p><input type="file" id="datei" accept="image/*"> <span id="hhinweis" class="leise">wird auf 3840×2160 zugeschnitten</span></p>
     <p id="lagezeile" hidden><span id="lagetext"></span> <input type="range" id="lage" min="0" max="100" step="1"></p>
+    <p><label><input type="checkbox" id="balken"> Uhr und Werte oben und unten</label>
+      <label><input type="checkbox" id="eigenerkanal"> als eigener Kanal</label>
+      <span class="leise">(eigener Kanal: läuft unabhängig von Live, z. B. ein Adventskalender)</span></p>
     <h3>Ablauf <span class="leise">(läuft in Schleife; leer = nur Kamerabild)</span></h3>
     <div class="zeilen" id="ablauf"></div>
     <p><button id="ablaufplus">+ Element</button> Überblendung <input type="number" id="ueberblendung" min="0" max="10" step="0.5" style="width:5em"> s</p>
@@ -110,6 +113,9 @@ async function stand() {
     zeile("Thema", esc(s.thema.name) + "<br>" + esc(s.thema.hintergrund || "kein Hintergrundbild")) +
     zeile("Werte oben", werte(s.thema.oben)) + zeile("Werte unten", werte(s.thema.unten)) +
     zeile("Kanäle", s.kanaele.map(k => k.nr + " " + esc(k.titel)).join(", ")) +
+    (s.themenkanaele || []).map(k => zeile(`Kanal ${k.nr} ${k.titel}`, k.aktiv
+      ? "läuft seit " + esc(k.laeuft_seit || "…") + (k.programm ? `, ${esc(k.programm.nr)}/${esc(k.programm.von)} ${esc(k.programm.abschnitt)}` : "")
+      : "aus (startet beim Abruf)")).join("") +
     (s.steuerung ? zeile("Automation", (s.steuerung.aktiv
       ? `gestartet ${esc(String(s.steuerung.seit).slice(11, 16))}, Thema ${esc(s.steuerung.thema)}` +
         (s.steuerung.bis ? ` bis ${esc(String(s.steuerung.bis).slice(11, 16))}` : "")
@@ -154,7 +160,8 @@ async function themenLaden() {
   $("themen").innerHTML = liste.themen.map(t => {
     const aktiv = t.id === liste.aktiv;
     return `<div class="thema" data-id="${esc(t.id)}"><b>${esc(t.name)}</b>` +
-      (aktiv ? '<span class="marke">aktiv</span>' : '<button data-tun="aktiv">Aktivieren</button>') +
+      (t.eigener_kanal ? '<span class="marke">eigener Kanal</span>'
+        : aktiv ? '<span class="marke">aktiv</span>' : '<button data-tun="aktiv">Aktivieren</button>') +
       '<button data-tun="bearbeiten">Bearbeiten</button><button data-tun="kopieren">Kopieren</button>' +
       `<button data-tun="loeschen" ${aktiv || liste.themen.length < 2 ? "disabled" : ""}>Löschen</button></div>`;
   }).join("");
@@ -169,7 +176,7 @@ function markieren(an = true) {
 }
 const verwerfen = () => !geaendert || confirm("Die Änderungen an diesem Thema sind nicht gespeichert. Verwerfen?");
 $("editor").addEventListener("input", ev => {
-  if (ev.target.matches("#ename, .wert input, #lautstaerke, #ablauf select, #ablauf input, #ueberblendung")) markieren();
+  if (ev.target.matches("#ename, .wert input, #lautstaerke, #ablauf select, #ablauf input, #ueberblendung, #balken, #eigenerkanal")) markieren();
 });
 window.addEventListener("beforeunload", ev => { if (geaendert) { ev.preventDefault(); ev.returnValue = ""; } });
 
@@ -184,18 +191,26 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
   const z = document.createElement("div");
   z.className = "wert ablauf";
   const serienWahl = {alle: "alle Serien", ...Object.fromEntries(serien.map(s => [s.serie, s.titel]))};
-  z.innerHTML = `<select class="typ">${optionen({vollbild: "Vollbild", kamera: "Kamerabild", video: "Videos"}, e.typ)}</select>` +
+  z.innerHTML = `<select class="typ">${optionen({vollbild: "Vollbild", kamera: "Kamerabild", video: "Videos",
+                                                 kalender: "Kalender", fotos: "Fotos"}, e.typ)}</select>` +
     `<span class="stand">Dauer <input class="dauer" type="number" min="0" max="3600" style="width:5em" value="${Number(e.dauer ?? 30)}"> s</span>` +
     `<span class="vid"><select class="serie">${optionen(serienWahl, e.serie || "alle")}</select> ` +
     `<select class="auswahl">${optionen(AUSWAHL, e.auswahl || "neueste")}</select> ` +
     `<span class="sterne">ab <input class="nsterne" type="number" min="1" max="5" style="width:3.5em" value="${Number(e.sterne || 4)}"> ★</span> ` +
     `Anzahl <input class="anzahl" type="number" min="1" max="20" style="width:4em" value="${Number(e.anzahl || 1)}"></span>` +
+    `<span class="kal">/media/<input class="ordner" size="16" placeholder="adventskalender" value="${esc(e.ordner || "")}"> ` +
+    `<span class="kaltag">erster Tag <input class="erster" size="5" placeholder="12-01" value="${esc(e.erster_tag || "12-01")}"></span>` +
+    `<span class="fot"><select class="tage">${optionen({heute: "von heute", bisher: "alle bis heute"}, e.tage || "heute")}</select> ` +
+    `je Foto <input class="fdauer" type="number" min="1" max="600" style="width:4em" value="${Number(e.dauer || 8)}"> s</span></span>` +
     '<button data-z="hoch" title="nach oben">↑</button><button data-z="runter" title="nach unten">↓</button>' +
     '<button data-z="weg" title="entfernen">✕</button>';
   const zeigen = () => {
-    const video = z.querySelector(".typ").value === "video";
-    z.querySelector(".stand").hidden = video;
+    const typ = z.querySelector(".typ").value, video = typ === "video";
+    z.querySelector(".stand").hidden = typ !== "vollbild" && typ !== "kamera";
     z.querySelector(".vid").hidden = !video;
+    z.querySelector(".kal").hidden = typ !== "kalender" && typ !== "fotos";
+    z.querySelector(".kaltag").hidden = typ !== "kalender";
+    z.querySelector(".fot").hidden = typ !== "fotos";
     z.querySelector(".sterne").hidden = z.querySelector(".auswahl").value !== "sterne";
   };
   z.querySelector(".typ").onchange = zeigen;
@@ -206,7 +221,10 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
 
 function ablaufLesen() {
   return [...$("ablauf").children].map(z => {
-    const typ = z.querySelector(".typ").value;
+    const typ = z.querySelector(".typ").value, ordner = z.querySelector(".ordner").value.trim();
+    if (typ === "kalender") return {typ, ordner, erster_tag: z.querySelector(".erster").value.trim()};
+    if (typ === "fotos") return {typ, ordner, tage: z.querySelector(".tage").value,
+                                 dauer: Number(z.querySelector(".fdauer").value)};
     if (typ !== "video") return {typ, dauer: Number(z.querySelector(".dauer").value)};
     return {typ, serie: z.querySelector(".serie").value, auswahl: z.querySelector(".auswahl").value,
             anzahl: Number(z.querySelector(".anzahl").value), sterne: Number(z.querySelector(".nsterne").value)};
@@ -376,6 +394,8 @@ function oeffnen(id) {
   $("ablauf").innerHTML = "";
   (t.ablauf || []).forEach(e => ablaufZeile(e));
   $("ueberblendung").value = t.ueberblendung_s ?? 2;
+  $("balken").checked = t.balken !== false;
+  $("eigenerkanal").checked = !!t.eigener_kanal;
   radio = t.radio || null;
   $("lautstaerke").value = t.lautstaerke ?? 50;
   $("radioliste").innerHTML = ""; $("radiosuche").value = "";
@@ -396,7 +416,8 @@ $("speichern").onclick = async () => {
   try {
     await post(`verwaltung/themen/${offen}`, {name: $("ename").value, oben: werteLesen("oben"), unten: werteLesen("unten"),
                                               radio, lautstaerke: Number($("lautstaerke").value),
-                                              ablauf: ablaufLesen(), ueberblendung_s: Number($("ueberblendung").value)});
+                                              ablauf: ablaufLesen(), ueberblendung_s: Number($("ueberblendung").value),
+                                              balken: $("balken").checked, eigener_kanal: $("eigenerkanal").checked});
     markieren(false);
     melden("emeldung", "gespeichert");
     await themenLaden(); vorschauNeu(); stand();

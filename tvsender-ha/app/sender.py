@@ -10,6 +10,9 @@ Stueck oder TS-Strom haelt sie wach, nach LEERLAUF_S ohne Abruf endet ffmpeg
 und ihr Ordner wird geleert. So liegen nicht fuer jede Serie dauernd
 4K-Stuecke im Arbeitsspeicher. Alle 10 s raeumt der Sender ausserdem in jedem
 Kanal die Stuecke weg, die in keiner Playlist mehr stehen.
+
+Themen mit "eigener_kanal" bekommen ebenfalls einen Kanal (live.ThemenKanal, Nummer unter
+"thema-<id>" gemerkt); er entsteht und endet mit der Einstellung im Thema.
 """
 
 import json
@@ -105,7 +108,7 @@ class Serienkanal(Abrufkanal):
 
 class Sender(threading.Thread):
     def __init__(self, feste: list, hls_root: Path, liview: Path, anzahl: int, daten: Path,
-                 stop: threading.Event):
+                 stop: threading.Event, themen=None, themenkanal=None):
         super().__init__(name="sender", daemon=True)
         for nr, kanal in enumerate(feste, 1):
             kanal.nr = nr
@@ -117,12 +120,46 @@ class Sender(threading.Thread):
         self._datei = daten / "kanalnummern.json"
         self._nummern: dict[str, int] = self._laden()
         self._serien: dict[str, Serienkanal] = {}
+        # Themen als eigene Kanaele: themenkanal(tid) baut einen live.ThemenKanal (aus main.py,
+        # damit sender.py nicht live.py importiert)
+        self._themen, self._themenkanal = themen, themenkanal
+        self._themenkanaele: dict = {}
         self._sperre = threading.Lock()
         self.aktualisieren()
 
     def kanaele(self) -> list:
         with self._sperre:
-            return self._feste + sorted(self._serien.values(), key=lambda k: k.nr)
+            return self._feste + sorted([*self._themenkanaele.values(), *self._serien.values()], key=lambda k: k.nr)
+
+    def themenkanaele(self) -> list:
+        with self._sperre:
+            return sorted(self._themenkanaele.values(), key=lambda k: k.nr)
+
+    def themen_aktualisieren(self) -> None:
+        """Kanaele fuer Themen mit "eigener_kanal" anlegen bzw. beenden (nach jeder Aenderung der Themen)."""
+        if not self._themen or not self._themenkanal:
+            return
+        gewollt = set(self._themen.mit_kanal())
+        neu = False
+        with self._sperre:
+            for tid in sorted(gewollt - self._themenkanaele.keys()):
+                schluessel = f"thema-{tid}"
+                nr = self._nummern.get(schluessel)
+                if not nr:
+                    nr = max([len(self._feste), *self._nummern.values()]) + 1
+                    self._nummern[schluessel] = nr
+                    neu = True
+                kanal = self._themenkanal(tid)
+                kanal.nr = nr
+                kanal.start()
+                self._themenkanaele[tid] = kanal
+                log.info("Kanal %d: Thema %s", nr, kanal.titel)
+            for tid in self._themenkanaele.keys() - gewollt:
+                kanal = self._themenkanaele.pop(tid)
+                log.info("Kanal %d: Thema %s ohne eigenen Kanal", kanal.nr, kanal.titel)
+                kanal.stop.set()
+        if neu:
+            self._speichern()
 
     def finden(self, name: str):
         return next((k for k in self.kanaele() if k.name == name), None)
@@ -131,6 +168,7 @@ class Sender(threading.Thread):
         return next((k for k in self.kanaele() if k.nr == nr), None)
 
     def aktualisieren(self) -> None:
+        self.themen_aktualisieren()
         try:
             gruppen = {gruppe(s) for s in quelle.serien(self._liview)}
         except Exception:  # noqa: BLE001 - der Sender soll weiterlaufen
@@ -171,6 +209,8 @@ class Sender(threading.Thread):
         for kanal in self.kanaele():
             if isinstance(kanal, Abrufkanal):
                 kanal.pruefen(beenden=True)
+        for kanal in self.themenkanaele():
+            kanal.stop.set()
 
     def _laden(self) -> dict[str, int]:
         try:

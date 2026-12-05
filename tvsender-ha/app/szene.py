@@ -129,6 +129,11 @@ class Szene:
         schluessel = ("video", self._hintergrund_schluessel, zeilen, frei_ab)
         return self._merken("video", schluessel, lambda: self._video_rand_zeichnen(zeilen, frei_ab))
 
+    def hintergrund(self, thema: dict) -> Image.Image:
+        """Der Hintergrund des Themas (3840x2160, RGB); nicht veraendern, sondern kopieren."""
+        self._hintergrund_laden(thema.get("hintergrund_pfad"))
+        return self._hintergrund
+
     def zeichnen(self, jetzt: datetime, thema: dict, werte, art: str = "kamera") -> Image.Image:
         """Ganzes Bild (fuer die Vorschau der Verwaltung)."""
         bild = Image.new("RGB", GROESSE)

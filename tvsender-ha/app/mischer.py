@@ -5,8 +5,17 @@ Ein Thema kann einen Ablauf haben, der in Schleife laeuft:
   {"typ": "kamera", "dauer": s}     Kamerabild von liview im Mittelfeld
   {"typ": "video", "serie": "alle" | <Serie>, "auswahl": neueste|heute|gestern|favoriten|sterne|zufall,
    "anzahl": n, "sterne": n}         Videos von liview, ganz (2772x1560) mit dem Hintergrund links und rechts
+  {"typ": "kalender", "ordner": <unter /media>, "erster_tag": "12-01"}
+                                    Bilderkalender: Tuerchen des Tages oeffnen (vollbild.py, kalender.py)
+  {"typ": "fotos", "ordner": ..., "tage": "heute" | "bisher", "dauer": s}
+                                    Fotos und Clips des Tages bzw. aller Tage bis heute, ganzes Bild
 Ohne Ablauf zeigt der Kanal dauerhaft das Kamerabild. Zwischen zwei Abschnitten wird ueberblendet
 (Mittelfeld, und die Balken, wenn ein Vollbild beteiligt ist), Vorgabe 2 s.
+
+Mit "balken": false im Thema zeigen auch Kamerabild und Videos oben und unten nur den Hintergrund.
+Kalender, Fotos und Clips fuellen das ganze Bild (vollflaeche); Ueberblendungen von und zu ihnen
+mischen das ganze Bild. Sie bereiten ihre Bilder in einem eigenen Faden vor, der naechste Abschnitt schon
+waehrend der vorige laeuft.
 
 Die Balken kommen fertig aus szene.py und werden nur bei Aenderung eingesetzt, das Mittelfeld je Bild.
 Videos dekodiert ein eigenes ffmpeg (auf der Grafikeinheit: vaapi, scale_vaapi, hwdownload) zu rohem nv12.
@@ -20,10 +29,11 @@ import re
 import subprocess
 import threading
 import time
+from datetime import date
 
 import numpy as np
 
-from . import gpu, quelle
+from . import config, gpu, quelle
 from .sender import ZEITRAUM, gruppe, titel
 from .szene import BALKEN, BREITE, HOEHE, MITTE
 
@@ -92,6 +102,7 @@ class Stand:
     """Vollbild (nur Hintergrund) oder Kamerabild, fuer eine Dauer (0 = ohne Ende)."""
 
     bewegt = False
+    vollflaeche = False
 
     def __init__(self, programm, art: str, dauer: float):
         self.programm, self.art, self.dauer = programm, art, max(0.0, float(dauer or 0))
@@ -117,10 +128,12 @@ class VideoAbschnitt:
     """Ein liview-Video im Mittelfeld, bis es zu Ende ist; ein eigenes ffmpeg dekodiert es zu nv12."""
 
     bewegt = True
+    vollflaeche = False
     balken_t = 1.0
 
     def __init__(self, programm, video: quelle.Video):
         self.programm, self.video = programm, video
+        self.breite, self.hoehe = VW, MH  # Groesse der dekodierten Bilder
         self.name = f"Video {video.pfad.stem}"
         self._prozess: subprocess.Popen | None = None
         self._bilder: queue.Queue = queue.Queue(VIDEO_PUFFER)
@@ -178,7 +191,7 @@ class VideoAbschnitt:
             self._faden.join(sekunden)
 
     def _lesen(self) -> None:
-        groesse = VW * MH * 3 // 2
+        groesse = self.breite * self.hoehe * 3 // 2
         for vaapi in ([True, False] if gpu.vaapi() else [False]):
             if self._ende.is_set():
                 return
@@ -188,15 +201,18 @@ class VideoAbschnitt:
             log.warning("%s: Dekodieren %s ergab kein Bild", self.video.pfad.name, "mit vaapi" if vaapi else "")
         self._ende.set()
 
-    def _dekodieren(self, vaapi: bool, groesse: int) -> int:
+    def _befehl(self, vaapi: bool) -> list[str]:
         if vaapi:
-            befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-hwaccel", "vaapi",
-                      "-hwaccel_device", gpu.GERAET, "-hwaccel_output_format", "vaapi", "-i", str(self.video.pfad),
-                      "-an", "-vf", f"scale_vaapi=w={VW}:h={MH}:format=nv12,hwdownload,format=nv12,fps={FPS}",
-                      "-f", "rawvideo", "pipe:1"]
-        else:
-            befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(self.video.pfad),
-                      "-an", "-vf", f"scale={VW}:{MH},fps={FPS},format=nv12", "-f", "rawvideo", "pipe:1"]
+            return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-hwaccel", "vaapi",
+                    "-hwaccel_device", gpu.GERAET, "-hwaccel_output_format", "vaapi", "-i", str(self.video.pfad),
+                    "-an", "-vf",
+                    f"scale_vaapi=w={self.breite}:h={self.hoehe}:format=nv12,hwdownload,format=nv12,fps={FPS}",
+                    "-f", "rawvideo", "pipe:1"]
+        return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(self.video.pfad),
+                "-an", "-vf", f"scale={self.breite}:{self.hoehe},fps={FPS},format=nv12", "-f", "rawvideo", "pipe:1"]
+
+    def _dekodieren(self, vaapi: bool, groesse: int) -> int:
+        befehl = self._befehl(vaapi)
         try:
             self._prozess = subprocess.Popen(befehl, stdout=subprocess.PIPE, bufsize=0)
         except OSError as fehler:
@@ -235,10 +251,13 @@ class Programm:
         self.szene = szene
         self.liview = liview
         self.voll = np.empty(BREITE * HOEHE * 3 // 2, np.uint8)
+        self.voll[:BREITE * HOEHE], self.voll[BREITE * HOEHE:] = 16, 128  # schwarz, bis das erste Bild fertig ist
         self._y = self.voll[:BREITE * HOEHE].reshape(HOEHE, BREITE)
         self._uv = self.voll[BREITE * HOEHE:].reshape(HOEHE // 2, BREITE)
         self._mische_mitte = Mischer(BREITE * MH * 3 // 2)
         self._mische_balken = Mischer(BREITE * 2 * BALKEN * 3 // 2)
+        self._mische_voll_puffer: Mischer | None = None  # erst, wenn ein Vollbild-Abschnitt vorkommt (50 MB)
+        self._thema_fuer_aufbau: dict = {}
         self._nv12: dict = {}
         self._abschnitte: list = []
         self._i = -1
@@ -269,16 +288,24 @@ class Programm:
         for abschnitt in abschnitte:
             abschnitt.beenden()
         for abschnitt in abschnitte:
-            if isinstance(abschnitt, VideoAbschnitt):
+            if hasattr(abschnitt, "warten"):
                 abschnitt.warten(2)
         self._abschnitte, self._akt, self._blende, self._letzte_mitte = [], None, None, None
+        self._mische_voll_puffer = None
         self._nv12.clear()
+
+    def mische_voll(self, a: np.ndarray, b: np.ndarray, t: float) -> np.ndarray:
+        """Ueberblendung zweier ganzer Bilder (nv12 3840x2160)."""
+        if self._mische_voll_puffer is None:
+            self._mische_voll_puffer = Mischer(BREITE * HOEHE * 3 // 2)
+        return self._mische_voll_puffer(a, b, t)
 
     def bild(self, jetzt, thema: dict, werte) -> float:
         """Das ganze Bild fuer jetzt nach self.voll schreiben; liefert, wie lange es gilt (s)."""
         ablauf = thema.get("ablauf") or []
         ueber = float(thema.get("ueberblendung_s", UEBERBLENDUNG_S) or 0)
         schluessel = (thema.get("id"), repr(ablauf), ueber)
+        self._thema_fuer_aufbau = thema
         if schluessel != self._ablauf_schluessel:  # anderes Thema oder Ablauf geaendert: neu beginnen
             self._ablauf_schluessel = schluessel
             self._abschnitte, self._i = [], -1
@@ -301,6 +328,35 @@ class Programm:
         if self._letzter_aufruf is not None:
             schritte = max(1, min(10, round((jetzt_m - self._letzter_aufruf) * FPS)))
         self._letzter_aufruf = jetzt_m
+        if akt.vollflaeche or (blende and "voll" in blende):
+            return self._bild_voll(jetzt, thema, werte, akt, blende, t, schritte)
+        return self._bild_normal(jetzt, thema, werte, akt, blende, t, schritte)
+
+    def _bild_voll(self, jetzt, thema: dict, werte, akt, blende, t: float, schritte: int) -> float:
+        """Ganzes Bild aus einem Vollbild-Abschnitt, oder Ueberblendung von bzw. zu einem."""
+        if akt.vollflaeche:
+            if not akt.bereit():  # Bilder noch in Vorbereitung: das letzte Bild bleibt stehen
+                if blende:
+                    blende["seit"] = time.monotonic()  # die Ueberblendung beginnt erst mit dem fertigen Bild
+                self.zustand["blende"] = False
+                return 0.1
+            ziel = akt.voll(thema, schritte)
+        else:
+            self._bild_normal(jetzt, thema, werte, akt, None, 1.0, schritte)
+            ziel = self.voll
+        if blende:
+            np.copyto(self.voll, self.mische_voll(blende["voll"], ziel, t))
+        elif ziel is not self.voll:
+            np.copyto(self.voll, ziel)
+        self._balken_gesetzt = None  # die Balken sind ueberschrieben, beim naechsten normalen Bild neu setzen
+        self.zustand["blende"] = bool(blende)
+        if blende:
+            return TAKT_BLENDE
+        if akt.vollflaeche:
+            return akt.takt()
+        return TAKT_VIDEO if akt.bewegt else TAKT_STEHEND
+
+    def _bild_normal(self, jetzt, thema: dict, werte, akt, blende, t: float, schritte: int) -> float:
         mitte = akt.mitte(thema, schritte if akt.bewegt else 1)
         if blende:
             mitte = self._mische_mitte(blende["mitte"], mitte, t)
@@ -309,6 +365,8 @@ class Programm:
         self._uv[MITTE[0] // 2:MITTE[1] // 2] = mitte[BREITE * MH:].reshape(MH // 2, BREITE)
 
         bt = akt.balken_t if not blende else blende["balken_t"] + (akt.balken_t - blende["balken_t"]) * t
+        if thema.get("balken") is False:  # Thema ohne Uhr und Werte: oben und unten nur der Hintergrund
+            bt = 0.0
         fertig = self.nv12_aus(self.szene.balken(jetzt, thema, werte)) if bt > 0 else None
         leer = self.nv12_aus(self.szene.balken_leer(thema)) if bt < 1 else None
         balken = fertig if bt >= 1 else leer if bt <= 0 else self._mische_balken(leer, fertig, bt)
@@ -331,9 +389,17 @@ class Programm:
         self._akt.starten()
         if vorher is not None:
             vorher.beenden()
-            if self._letzte_mitte is not None and ueber > 0:
+            if getattr(self._akt, "eingang", None) is not None:
+                self._akt.eingang_bild = self.voll.copy()  # z. B. das Foto waechst aus dem Tuerchen
+            elif ueber > 0 and (vorher.vollflaeche or self._akt.vollflaeche):
+                self._blende = {"voll": self.voll.copy(), "seit": time.monotonic(), "dauer": ueber}
+            elif self._letzte_mitte is not None and ueber > 0:
                 self._blende = {"mitte": self._letzte_mitte.copy(), "balken_t": vorher.balken_t,
                                 "seit": time.monotonic(), "dauer": ueber}
+        if self._i + 1 < len(self._abschnitte):  # den naechsten Abschnitt schon vorbereiten
+            naechster = self._abschnitte[self._i + 1]
+            if hasattr(naechster, "vorbereiten"):
+                naechster.vorbereiten()
         self.zustand.update(abschnitt=self._akt.name, nr=self._i + 1, von=len(self._abschnitte))
         log.info("Live: %s (%d/%d)", self._akt.name, self._i + 1, len(self._abschnitte))
 
@@ -354,8 +420,41 @@ class Programm:
                     log.exception("Videos fuer den Ablauf nicht lesbar")
                     videos = []
                 abschnitte += [VideoAbschnitt(self, v) for v in videos]
+            elif typ in ("kalender", "fotos"):
+                try:
+                    abschnitte += self._kalender_abschnitte(element, ablauf, abschnitte)
+                except Exception:  # noqa: BLE001 - ohne Kalender geht es mit dem naechsten Element weiter
+                    log.exception("Kalender %s nicht lesbar", element.get("ordner"))
         if not abschnitte:  # kein Ablauf oder keine passenden Videos: Kamerabild
             abschnitte = [Stand(self, "kamera", 0 if not ablauf else 60)]
+        return abschnitte
+
+    def _kalender_abschnitte(self, element: dict, ablauf: list, bisher: list) -> list:
+        from . import vollbild  # spaet: vollbild.py baut auf diesem Modul auf
+        from .kalender import Kalender
+        ordner = element.get("ordner") or ""
+        erster = element.get("erster_tag") or next(
+            (e.get("erster_tag") for e in ablauf if e.get("typ") == "kalender" and e.get("ordner") == ordner and
+             e.get("erster_tag")), "12-01")
+        kalender = Kalender(config.MEDIEN, ordner, config.DATEN / "kalender_tueren.json")
+        tag = kalender.tag(date.today(), erster)
+        if element["typ"] == "kalender":
+            return [vollbild.KalenderAbschnitt(self, kalender, tag)]
+        tage = [tag] if element.get("tage", "heute") == "heute" else list(range(1, tag + 1))
+        dateien = kalender.fotos([t for t in tage if t >= 1])
+        if not dateien:
+            log.info("Kalender %s: keine Fotos fuer Tag %s", ordner, ", ".join(map(str, tage)) or "-")
+            return []
+        hintergrund = self.szene.hintergrund(self._thema_fuer_aufbau)
+        vorher = bisher[-1] if bisher and isinstance(bisher[-1], vollbild.KalenderAbschnitt) else None
+        abschnitte = []
+        for datei in dateien:
+            if datei.suffix.lower() in vollbild.CLIPS:
+                abschnitte.append(vollbild.ClipAbschnitt(self, datei, hintergrund))
+            else:
+                abschnitte.append(vollbild.FotoAbschnitt(self, datei, float(element.get("dauer") or 8), hintergrund))
+        if isinstance(abschnitte[0], vollbild.FotoAbschnitt):
+            abschnitte[0].eingang = vorher  # direkt nach dem Kalender: das Foto waechst aus dem Tuerchen
         return abschnitte
 
     def _balken_setzen(self, balken: np.ndarray) -> None:

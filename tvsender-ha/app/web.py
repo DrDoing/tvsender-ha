@@ -146,20 +146,24 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
             self.send_error(404)
 
         def _steuerung(self, pfad: str, koerper: bytes | None) -> None:
-            """POST start {"thema", "dauer"} / POST stop / GET status."""
+            """POST start {"thema", "dauer"} / POST stop {"thema"?} / GET status.
+
+            Ein Thema mit eigenem Kanal startet und stoppt seinen Kanal, sonst gilt es fuer Live.
+            """
             if not self._aus_ha_netz("Steuerung"):
                 return self.send_error(403, "Nur aus dem Netz von Home Assistant")
-            live = verwaltung.live
             try:
                 if pfad == STEUERUNG + "status":
-                    return self._json(live.steuerung())
+                    return self._json({**verwaltung.live.steuerung(),
+                                       "themenkanaele": [k.steuerung() for k in sender.themenkanaele()]})
                 if koerper is None:
                     return self.send_error(405, "POST erwartet")
+                daten = _json_lesen(koerper)
+                kanal = verwaltung.kanal_fuer(daten.get("thema"))
                 if pfad == STEUERUNG + "start":
-                    daten = _json_lesen(koerper)
-                    return self._json(live.starten(daten.get("thema"), daten.get("dauer")))
+                    return self._json(kanal.starten(daten.get("thema"), daten.get("dauer")))
                 if pfad == STEUERUNG + "stop":
-                    return self._json(live.stoppen())
+                    return self._json(kanal.stoppen())
             except ThemenFehler as fehler:
                 return self._json({"fehler": str(fehler)}, 400)
             self.send_error(404)
@@ -180,7 +184,9 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                 return self.send_error(405 if treffer else 404)
             if pfad == VERWALTUNG + "themen/neu":
                 daten = _json_lesen(koerper)
-                return self._json({"id": themen.anlegen(daten.get("name"), daten.get("von"))})
+                tid = themen.anlegen(daten.get("name"), daten.get("von"))
+                sender.themen_aktualisieren()
+                return self._json({"id": tid})
             treffer = THEMA.match(pfad)
             if not treffer or treffer.group(2) == "vorschau.jpg":
                 return self.send_error(404)
@@ -193,6 +199,7 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                 themen.loeschen(tid)
             else:
                 themen.aendern(tid, _json_lesen(koerper))
+            sender.themen_aktualisieren()  # "eigener_kanal" an oder aus, Thema geloescht
             self._json({"ok": True})
 
         def _json(self, daten, code: int = 200) -> None:

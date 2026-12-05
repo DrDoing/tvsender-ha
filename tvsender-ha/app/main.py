@@ -5,7 +5,7 @@ import signal
 import threading
 
 from . import config, web
-from .live import Live
+from .live import Live, ThemenKanal
 from .protokoll import PUFFER
 from .sender import Abrufkanal, Sender
 from .themen import Themen
@@ -33,7 +33,8 @@ def main() -> None:
     zeitraffer = Abrufkanal("zeitraffer", "Zeitraffer", 1, config.HLS_ROOT, opts.liview_path,
                             opts.zeitraffer_anzahl)
     live.start()
-    sender = Sender([zeitraffer, live], config.HLS_ROOT, opts.liview_path, opts.serien_anzahl, config.DATEN, stop)
+    sender = Sender([zeitraffer, live], config.HLS_ROOT, opts.liview_path, opts.serien_anzahl, config.DATEN, stop,
+                    themen, lambda tid: ThemenKanal(tid, config.HLS_ROOT, opts.liview_path, themen))
     sender.start()
 
     httpd = web.server(config.PORT, config.HLS_ROOT, sender, Verwaltung(live, opts.liview_path, themen, sender))

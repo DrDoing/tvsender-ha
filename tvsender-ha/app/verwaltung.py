@@ -12,9 +12,12 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from PIL import Image
+
 from . import config, gpu, ha, quelle, system
+from .kalender import Kalender
 from .protokoll import PUFFER
-from .szene import Szene, speicher_freigeben
+from .szene import GROESSE, Szene, cover, speicher_freigeben
 
 log = logging.getLogger("tv_sender.verwaltung")
 
@@ -46,6 +49,8 @@ class Verwaltung:
                       "hintergrund": str(thema["hintergrund_pfad"] or ""),
                       "oben": thema.get("oben"), "unten": thema.get("unten")},
             "kanaele": [{"nr": k.nr, "name": k.name, "titel": k.titel} for k in self.sender.kanaele()],
+            "themenkanaele": [{"nr": k.nr, "titel": k.titel, **k.zustand, "aktiv": k.aktiv(),
+                               "steuerung": k.steuerung()} for k in self.sender.themenkanaele()],
             "speicher": system.speicher(self.hls_root),
             "steuerung": {**self.live.steuerung(), "adresse": f"http://{socket.gethostname()}:{config.PORT}"},
         }
@@ -59,6 +64,15 @@ class Verwaltung:
         videos = quelle.zeitraffer(self.liview, 1)
         return gpu.probe(daten.get("eingaenge"), daten.get("filter"), daten.get("encoder", "vaapi"),
                          videos[-1].pfad if videos else None)
+
+    def kanal_fuer(self, thema):
+        """Kanal fuer die Steuerung: der eigene Kanal des Themas, sonst Live."""
+        if thema not in (None, ""):
+            tid = self.themen.finden(thema)
+            kanal = next((k for k in self.sender.themenkanaele() if k.tid == tid), None)
+            if kanal:
+                return kanal
+        return self.live
 
     def protokoll(self) -> str:
         return "\n".join(PUFFER.zeilen) + "\n"
@@ -117,13 +131,28 @@ class Verwaltung:
         werte = _Werte([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
         ablauf = thema.get("ablauf") or []
         art = "hintergrund" if ablauf and ablauf[0].get("typ") == "vollbild" else "kamera"
+        bild = self._kalender_vorschau(ablauf[0]) if ablauf and ablauf[0].get("typ") == "kalender" else None
         with self._szene_sperre:
-            bild = Szene(self.liview).zeichnen(datetime.now().astimezone(), thema, werte, art).resize(VORSCHAU)
+            if bild is None:
+                bild = Szene(self.liview).zeichnen(datetime.now().astimezone(), thema, werte, art).resize(VORSCHAU)
         puffer = io.BytesIO()
         bild.save(puffer, "JPEG", quality=85)
         del bild
         speicher_freigeben()
         return puffer.getvalue()
+
+
+    def _kalender_vorschau(self, element: dict):
+        """Kalenderbild von heute (Tuerchen des Tages offen), None ohne Bild."""
+        kalender = Kalender(config.MEDIEN, element.get("ordner", ""), config.DATEN / "kalender_tueren.json")
+        pfad = kalender.stufen().get(kalender.tag(datetime.now().date(), element.get("erster_tag", "12-01")))
+        if not pfad:
+            return None
+        try:
+            with Image.open(pfad) as quelle_:
+                return cover(quelle_.convert("RGB"), GROESSE).resize(VORSCHAU)
+        except OSError:
+            return None
 
 
 class _Werte:

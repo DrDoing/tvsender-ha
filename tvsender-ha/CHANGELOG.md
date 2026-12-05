@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 – Themen als eigene Kanäle, Kalender und Fotos
+
+- Neu: Ein Thema kann als eigener Kanal laufen („als eigener Kanal“), unabhängig vom Kanal „Live“, mit fester Nummer. Die Steuerung startet und stoppt ihn über den Namen des Themas.
+- Neu: „Uhr und Werte oben und unten“ lässt sich je Thema abschalten.
+- Neu: Ablauf-Element *Kalender*: Bilderkalender (z. B. Adventskalender) aus einem Ordner unter `/media`; die Kamera fährt auf das Türchen des Tages, das sich öffnet. Die Lage der Türchen erkennt die App selbst.
+- Neu: Ablauf-Element *Fotos*: Fotos und kurze Clips des Tages oder aller Tage bis heute über das ganze Bild; nach dem Kalender wächst das erste Foto aus dem Türchen.
+- Live startet mit einem schwarzen statt einem grünen Bild, falls das erste Bild noch vorbereitet wird.
+
 ## 0.9.6 – Speicher nach Live wieder frei
 
 - Behoben: Nach dem Ende eines Live-Laufs behielt die App rund 500 MB, bis zum nächsten Neustart. Bilder, Puffer und Video-Abschnitte werden jetzt beim Ende vollständig losgelassen und an das System zurückgegeben.

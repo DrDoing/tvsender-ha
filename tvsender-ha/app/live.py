@@ -6,6 +6,9 @@ ffmpeg stempelt die Bilder nach Uhr, fuellt auf 25 fps auf, laedt sie auf die Gr
 und kodiert mit h264_vaapi (gpu.py), ohne Grafikeinheit mit libx264. Der Kanal rechnet nur,
 solange jemand zuschaut oder eine Automation ihn gestartet hat: der erste Abruf startet ihn,
 LEERLAUF_S nach dem letzten endet ffmpeg und der Ordner wird geleert.
+
+ThemenKanal: ein Thema mit "eigener_kanal" laeuft genauso, aber als eigener Kanal und immer mit
+diesem Thema (z. B. ein Adventskalender), unabhaengig vom Live-Kanal.
 """
 
 import logging
@@ -41,8 +44,8 @@ ENDE_EREIGNIS = "tvsender_ha_live_ende"
 class Live(Kanal):
     titel = "Live"
 
-    def __init__(self, hls_root: Path, stop: threading.Event, liview: Path, themen: Themen):
-        super().__init__("live", hls_root, stop)
+    def __init__(self, hls_root: Path, stop: threading.Event, liview: Path, themen: Themen, name: str = "live"):
+        super().__init__(name, hls_root, stop)
         self.themen = themen
         self._liview = liview
         self.szene = Szene(liview)
@@ -216,6 +219,31 @@ class Live(Kanal):
         if code not in (0, None) and dauer < max(MIN_LAUF_S, STARTFEHLER_S) and not self.stop.is_set():
             log.error("Live: ffmpeg endet sofort mit Code %s", code)
             self.stop.wait(PAUSE_NACH_FEHLER_S)  # nicht im Sekundentakt neu starten
+
+
+class ThemenKanal(Live):
+    """Ein Thema als eigener Kanal: wie Live, aber immer mit diesem Thema; endet mit stop (Sender)."""
+
+    def __init__(self, tid: str, hls_root: Path, liview: Path, themen: Themen):
+        super().__init__(hls_root, threading.Event(), liview, themen, name=f"thema-{tid}")
+        self.tid = tid
+
+    @property
+    def titel(self) -> str:
+        try:
+            return self.themen.holen(self.tid).get("name") or self.tid
+        except ValueError:
+            return self.tid
+
+    def starten(self, thema, dauer_min) -> dict:
+        return super().starten(self.tid, dauer_min)
+
+    def _thema(self) -> dict:
+        try:
+            return self.themen.holen(self.tid)
+        except ValueError:  # geloescht; der Sender beendet den Kanal gleich
+            self.stop.set()
+            return self.themen.aktiv()
 
 
 def _ffmpeg_meldungen(stderr) -> None:

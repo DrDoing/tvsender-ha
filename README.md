@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.9.6**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.10.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -31,8 +31,10 @@ Eine Automation kann den Kanal „Live“ mit einem bestimmten Thema starten und
 | Aufruf | Wirkung |
 |---|---|
 | `POST /steuerung/start` mit `{"thema": "<Name oder id>", "dauer": <Minuten>}` | Live rechnet sofort los, auch bevor der Fernseher abruft (3 min Schonfrist). Das Thema gilt nur für diesen Lauf, danach wieder das aktive aus der Verwaltung. `dauer` ist freiwillig. |
-| `POST /steuerung/stop` | beendet den Lauf, das Thema geht zurück |
-| `GET /steuerung/status` | `aktiv`, `kanal`, `pfad` (`/live/tv/tv/2.ts`), `thema`, `seit`, `bis`, `laeuft` |
+| `POST /steuerung/stop` | beendet den Lauf, das Thema geht zurück; mit `{"thema": …}` den Lauf eines Themas mit eigenem Kanal |
+| `GET /steuerung/status` | `aktiv`, `kanal`, `pfad` (`/live/tv/tv/2.ts`), `thema`, `seit`, `bis`, `laeuft`, dazu `themenkanaele` mit denselben Angaben je Themen-Kanal |
+
+Hat das Thema einen eigenen Kanal (siehe unten), startet und stoppt `start`/`stop` diesen Kanal statt Live; `kanal` und `pfad` in der Antwort nennen seine Nummer.
 
 Der Lauf endet nach `dauer`, per `stop` oder wenn nach der Schonfrist 2 min niemand mehr abruft. Dann sendet tvsender-ha das Ereignis **`tvsender_ha_live_ende`** mit `grund` (`dauer`, `stop`, `niemand`), `thema` und `kanal`. Den Fernseher steuert tvsender-ha nicht; das machen die Automationen.
 
@@ -96,5 +98,32 @@ In der Seitenleiste von Home Assistant unter „TV-Sender“ (Ingress): Stand mi
 **Themen:** Ein Thema legt fest, wie „Live“ aussieht: Hintergrundbild und bis zu 2 Werte im Balken oben und 6 unten. Themen lassen sich anlegen, kopieren, löschen und aktivieren; das aktive Thema gilt ab der nächsten Sekunde, auch wenn gerade jemand zuschaut. Ein hochgeladenes Bild wird auf 3840×2160 zugeschnitten, ein Regler verschiebt den Ausschnitt; das Original bleibt erhalten. Die Werte werden aus der Liste der Entitäten von Home Assistant gewählt; Zeitstempel erscheinen als Uhrzeit, Wetterlagen auf Deutsch, und zu jeder Wetter-Entität gibt es Höchst- und Tiefstwert von heute und morgen. Das Vorschaubild zeigt das Live-Bild des Themas mit aktuellen Werten, ohne dass der Kanal laufen muss.
 
 **Ablauf:** Ein Thema kann einen Ablauf haben, der in Schleife läuft, z. B. *Vollbild* 20 s → *Kamerabild* 60 s → *Videos* (Serie „Sonnenaufgang“, die 2 neuesten) → *Kamerabild* 60 s. *Vollbild* zeigt nur das Hintergrundbild, auch dort, wo sonst die Balken sind; *Videos* wählt aus liview-ha nach Serie und Auswahl (neueste, von heute, von gestern, Favoriten, ab n Sternen, zufällig). Videos erscheinen ganz, links und rechts mit dem Hintergrund; rechts unten stehen Serie und Aufnahmetag. Zwischen den Abschnitten wird überblendet. Ohne Ablauf zeigt Live dauerhaft das Kamerabild.
+
+**Uhr und Werte, eigener Kanal:** Ohne „Uhr und Werte oben und unten“ zeigt das Thema dort nur seinen Hintergrund. Mit „als eigener Kanal“ läuft das Thema als zusätzlicher Kanal (Titel = Name des Themas, feste Nummer) unabhängig von Live, ebenfalls nur bei Abruf oder per Steuerung.
+
+**Kalender und Fotos (z. B. Adventskalender):** Zwei Ablauf-Elemente zeigen Bilder aus einem Ordner unter `/media` (in Home Assistant unter *Medien → Lokale Medien* hochladen), jeweils über das ganze Bild:
+
+```
+/media/adventskalender/
+  kalender/   Kalenderbilder, gleich groß und deckungsgleich (am besten 3840×2160):
+              Zahl am Ende des Namens = Stufe, z. B. kalender-00.jpg (alle Türchen zu) … kalender-24.jpg (alle offen);
+              ein Bild mit „start“ im Namen ist das Startbild (optional, z. B. ohne Türchen)
+  01/ … 24/   Fotos (jpg, png, webp) und kurze Clips (mov, mp4) des Tages, nach Dateiname sortiert
+```
+
+- *Kalender* (Ordner, erster Tag, z. B. `12-01`): Startbild → Kalender vom Vortag → Kamerafahrt auf das Türchen des Tages → es öffnet sich (Übergang zum Kalender von heute). Wo das Türchen liegt, erkennt tvsender-ha selbst aus dem Unterschied der beiden Bilder. Vor dem ersten Tag bleibt der Kalender zu, nach dem letzten ist alles offen.
+- *Fotos* (Ordner, „von heute“ oder „alle bis heute“, Sekunden je Foto): die Fotos und Clips des Tages bzw. aller Tage bis heute auf dem abgedunkelten Hintergrund des Themas; Clips laufen ohne Ton, das Radio spielt weiter. Direkt nach dem Kalender wächst das erste Foto aus dem Türchen.
+
+Beispiel eines Themas (so steht es in `/data/themen.json`; eingestellt wird es in der Verwaltung):
+
+```json
+{"name": "Adventskalender", "eigener_kanal": true, "balken": false, "ueberblendung_s": 2,
+ "radio": {"name": "Weihnachtsradio", "url": "https://…"}, "lautstaerke": 40,
+ "ablauf": [{"typ": "kalender", "ordner": "adventskalender", "erster_tag": "12-01"},
+            {"typ": "fotos", "ordner": "adventskalender", "tage": "heute", "dauer": 8},
+            {"typ": "fotos", "ordner": "adventskalender", "tage": "bisher", "dauer": 6}]}
+```
+
+Als Hintergrund des Themas eignet sich das Startbild des Kalenders.
 
 **Radio:** Im Thema lässt sich ein Sender aus dem Senderverzeichnis [radio-browser.info](https://www.radio-browser.info) suchen, im Browser probehören und mit einer Lautstärke wählen. Ohne Sender hat Live eine stille Tonspur. Die Suche geht von der App aus an radio-browser.info; übertragen wird nur der Suchbegriff. Der Ton hat dieselbe Verzögerung wie das Bild. Beim ersten Start entsteht das Thema „Standard“ mit dem Hintergrundbild von liview-ha. Abgelegt wird alles unter `/data` der App und ist damit im HA-Backup.
