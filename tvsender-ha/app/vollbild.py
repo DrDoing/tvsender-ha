@@ -407,7 +407,8 @@ class ClipAbschnitt(VideoAbschnitt):
                 break
         if roh is not None:
             if self._ton and self.programm.ton is not None:  # mit dem ersten Bild den Ton starten
-                self.programm.ton.einspielen(self._ton)
+                ausgabe = self.programm.ausgabe
+                self.programm.ton.einspielen(self._ton, ausgabe.bildzeit() if ausgabe is not None else None)
             self._ton = None
             x, y = self._lage
             f = np.frombuffer(roh, np.uint8)

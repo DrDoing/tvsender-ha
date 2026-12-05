@@ -175,6 +175,7 @@ class Live(Kanal):
             verbindung.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, PUFFER)
             start = time.monotonic()
             ausgabe = _Ausgabe(verbindung, programm.voll.size, self.zustand)
+            programm.ausgabe = ausgabe  # Clips richten ihren Ton an der Bildzeit aus
             while not self.stop.is_set() and self.aktiv() and ausgabe.fehler is None:
                 thema = self._thema()  # ein Themenwechsel wirkt mit dem naechsten Bild
                 self.werte.beobachten([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
@@ -273,9 +274,14 @@ class _Ausgabe:
         self.fehler: OSError | None = None
         self._sperre = threading.Lock()
         self._bereit, self._in_arbeit, self._version, self._bewegt = 0, None, 0, False
+        self.gesendet = 0  # gesendete Bilder = Zeitmarke im Live-ffmpeg * FPS
         self._ende = threading.Event()
         self._faden = threading.Thread(target=self._senden, name="live-ausgabe", daemon=True)
         self._faden.start()
+
+    def bildzeit(self) -> float:
+        """Zeitmarke, die das naechste uebergebene Bild im Live-ffmpeg bekommt (s)."""
+        return self.gesendet / FPS
 
     def uebergeben(self, bild, bewegt: bool) -> None:
         with self._sperre:
@@ -302,6 +308,7 @@ class _Ausgabe:
                 with self._sperre:
                     self._in_arbeit = None
                 bilder += 1
+                self.gesendet += 1
                 # Hinter der Uhr: sofort weiter (dasselbe oder ein neues Bild), sonst bis zum naechsten Takt warten
                 warten = start + bilder / FPS - time.monotonic()
                 if warten > 0:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2 – Clip-Ton passend zum Bild
+
+- Behoben: Der Ton von Clips lief versetzt zum Bild. Bild und Ton bekommen im Live-Strom ihre Zeit aus der Zahl der gesendeten Bilder bzw. Abtastwerte, und beide Zähler laufen nicht gleich. Der Clip-Ton wird jetzt an der Stelle der Tonspur eingefügt, die zur Zeit seines ersten Bilds gehört. Der gemessene Versatz steht im Protokoll („Clip-Ton: … Versatz“).
+
 ## 0.10.1 – Clips mit Ton, Pause beim Tageswechsel
 
 - Clips im Ablauf-Element *Fotos* spielen ihren Ton; das Radio wird dafür sanft auf ein Viertel abgesenkt und danach wieder aufgeblendet.

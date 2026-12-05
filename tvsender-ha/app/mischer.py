@@ -259,7 +259,8 @@ class Programm:
         self._mische_balken = Mischer(BREITE * 2 * BALKEN * 3 // 2)
         self._mische_voll_puffer: Mischer | None = None  # erst, wenn ein Vollbild-Abschnitt vorkommt (50 MB)
         self._thema_fuer_aufbau: dict = {}
-        self.ton = None  # radio.Radio des Laufs (setzt live.py), fuer den Ton von Clips
+        self.ton = None      # radio.Radio des Laufs (setzt live.py), fuer den Ton von Clips
+        self.ausgabe = None  # live._Ausgabe: Bildzeit, an der Clips ihren Ton ausrichten
         self._nv12: dict = {}
         self._abschnitte: list = []
         self._i = -1

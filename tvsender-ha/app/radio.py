@@ -9,8 +9,11 @@ auch bei Abbruechen gleichmaessig weiter, und das Bild bleibt davon unberuehrt.
 Der Live-ffmpeg holt den Ton ueber eine lokale TCP-Verbindung
 (tcp://127.0.0.1:<port>); das geht unter Linux und Windows gleich.
 
-einspielen(pcm): Ton eines Clips (gleiches Format) wird ab sofort im Takt dazugemischt; solange er
+einspielen(pcm, bild_s): Ton eines Clips (gleiches Format) wird im Takt dazugemischt; solange er
 laeuft, ist das Radio auf DUCKEN abgesenkt (sanft ueber BLENDE_S ab- und wieder aufgeblendet).
+Bild und Ton bekommen im Live-ffmpeg ihre Zeitmarken nur aus der Menge der gesendeten Daten (Bilder bzw.
+Abtastwerte). Damit der Clip-Ton zu seinem Bild passt, wird er dort eingefuegt, wo die Bildzeit bild_s
+(Zeitmarke des ersten Clip-Bilds) auf der Tonspur liegt: mit Stille davor oder um den Vorlauf gekuerzt.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ PUFFER_MAX_S = 3
 NEUSTART_MIN_S, NEUSTART_MAX_S = 5, 120
 STANDARD_LAUTSTAERKE = 50
 DUCKEN = 0.25    # Radio waehrend eines Clips mit Ton
+VERSATZ_MAX_S = 10  # groessere Abweichung zwischen Bild- und Tonzeit wird nicht ausgeglichen
 BLENDE_S = 0.5   # so schnell wird das Radio ab- und aufgeblendet
 
 
@@ -57,6 +61,7 @@ class Radio:
         self._puffer = bytearray()
         self._einspielung = bytearray()  # Ton eines Clips, wird dazugemischt
         self._pegel = 1.0                # aktueller Anteil des Radios
+        self.geschrieben = 0             # gesendete Abtastwerte = Zeitmarke der Tonspur * RATE
         self._wunsch: tuple[str, int] | None = None   # (url, lautstaerke)
         self._dekoder: subprocess.Popen | None = None
         self.zustand: dict = {"sender": None, "url": None, "laeuft": False, "fehler": None}
@@ -85,10 +90,22 @@ class Radio:
             self.zustand.update(sender=(radio or {}).get("name") if url else None, url=url)
         self._dekoder_beenden()  # der Empfangsfaden startet mit den neuen Werten
 
-    def einspielen(self, pcm: bytes) -> None:
-        """Ton eines Clips (s16le, 48 kHz, Stereo) ab jetzt dazumischen; das Radio wird so lange leiser."""
+    def einspielen(self, pcm: bytes, bild_s: float | None = None) -> None:
+        """Ton eines Clips (s16le, 48 kHz, Stereo) dazumischen; das Radio wird so lange leiser.
+
+        bild_s: Zeitmarke des ersten Clip-Bilds im Live-Strom; der Ton beginnt an derselben Stelle der Tonspur.
+        """
+        pcm = pcm[:len(pcm) - len(pcm) % BYTES_JE_FRAME]
         with self._sperre:
-            self._einspielung += pcm[:len(pcm) - len(pcm) % BYTES_JE_FRAME]
+            if bild_s is not None:
+                versatz = bild_s - self.geschrieben / RATE  # > 0: das Bild liegt spaeter als die Tonspur
+                self.zustand["ton_versatz_s"] = round(versatz, 2)
+                log.info("Clip-Ton: Bild bei %.2f s, Tonspur bei %.2f s, Versatz %+.2f s",
+                         bild_s, self.geschrieben / RATE, versatz)
+                if abs(versatz) <= VERSATZ_MAX_S:
+                    frames = int(round(versatz * RATE))
+                    pcm = bytes(frames * BYTES_JE_FRAME) + pcm if frames > 0 else pcm[-frames * BYTES_JE_FRAME:]
+            self._einspielung = bytearray(pcm)
 
     def beenden(self) -> None:
         self._ende.set()
@@ -133,6 +150,7 @@ class Radio:
                             stueck = self._mischen(stueck, clip)
                         verbindung.sendall(stueck)
                         geschrieben += faellig
+                        self.geschrieben = geschrieben
                     time.sleep(TAKT_S)
         except OSError:
             pass  # ffmpeg ist beendet
