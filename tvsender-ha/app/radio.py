@@ -8,6 +8,9 @@ auch bei Abbruechen gleichmaessig weiter, und das Bild bleibt davon unberuehrt.
 
 Der Live-ffmpeg holt den Ton ueber eine lokale TCP-Verbindung
 (tcp://127.0.0.1:<port>); das geht unter Linux und Windows gleich.
+
+einspielen(pcm): Ton eines Clips (gleiches Format) wird ab sofort im Takt dazugemischt; solange er
+laeuft, ist das Radio auf DUCKEN abgesenkt (sanft ueber BLENDE_S ab- und wieder aufgeblendet).
 """
 
 from __future__ import annotations
@@ -17,6 +20,8 @@ import socket
 import subprocess
 import threading
 import time
+
+import numpy as np
 
 log = logging.getLogger("tv_sender.radio")
 
@@ -28,6 +33,8 @@ TAKT_S = 0.02
 PUFFER_MAX_S = 3
 NEUSTART_MIN_S, NEUSTART_MAX_S = 5, 120
 STANDARD_LAUTSTAERKE = 50
+DUCKEN = 0.25    # Radio waehrend eines Clips mit Ton
+BLENDE_S = 0.5   # so schnell wird das Radio ab- und aufgeblendet
 
 
 def eingang(port: int) -> list[str]:
@@ -48,6 +55,8 @@ class Radio:
         self._ende = threading.Event()
         self._sperre = threading.Lock()
         self._puffer = bytearray()
+        self._einspielung = bytearray()  # Ton eines Clips, wird dazugemischt
+        self._pegel = 1.0                # aktueller Anteil des Radios
         self._wunsch: tuple[str, int] | None = None   # (url, lautstaerke)
         self._dekoder: subprocess.Popen | None = None
         self.zustand: dict = {"sender": None, "url": None, "laeuft": False, "fehler": None}
@@ -75,6 +84,11 @@ class Radio:
             self._wunsch = wunsch
             self.zustand.update(sender=(radio or {}).get("name") if url else None, url=url)
         self._dekoder_beenden()  # der Empfangsfaden startet mit den neuen Werten
+
+    def einspielen(self, pcm: bytes) -> None:
+        """Ton eines Clips (s16le, 48 kHz, Stereo) ab jetzt dazumischen; das Radio wird so lange leiser."""
+        with self._sperre:
+            self._einspielung += pcm[:len(pcm) - len(pcm) % BYTES_JE_FRAME]
 
     def beenden(self) -> None:
         self._ende.set()
@@ -112,11 +126,30 @@ class Radio:
                         with self._sperre:
                             stueck = bytes(self._puffer[:anzahl])
                             del self._puffer[:anzahl]
-                        verbindung.sendall(stueck + bytes(anzahl - len(stueck)))
+                            clip = bytes(self._einspielung[:anzahl])
+                            del self._einspielung[:anzahl]
+                        stueck += bytes(anzahl - len(stueck))
+                        if clip or self._pegel < 1.0:
+                            stueck = self._mischen(stueck, clip)
+                        verbindung.sendall(stueck)
                         geschrieben += faellig
                     time.sleep(TAKT_S)
         except OSError:
             pass  # ffmpeg ist beendet
+
+    def _mischen(self, radio: bytes, clip: bytes) -> bytes:
+        """Radio mit gleitendem Pegel (Richtung DUCKEN, solange ein Clip laeuft) plus Ton des Clips."""
+        r = np.frombuffer(radio, np.int16).astype(np.float32).reshape(-1, KANAELE)
+        ziel = DUCKEN if clip else 1.0
+        schritt = 1.0 / (BLENDE_S * RATE) * (1 if ziel > self._pegel else -1)
+        pegel = np.clip(self._pegel + schritt * np.arange(1, len(r) + 1, dtype=np.float32),
+                        min(self._pegel, ziel), max(self._pegel, ziel))
+        self._pegel = float(pegel[-1]) if len(pegel) else self._pegel
+        r *= pegel[:, None]
+        if clip:
+            c = np.frombuffer(clip, np.int16).astype(np.float32).reshape(-1, KANAELE)
+            r[:len(c)] += c
+        return np.clip(r, -32768, 32767).astype(np.int16).tobytes()
 
     # --- Empfang des Senders -------------------------------------------------
 

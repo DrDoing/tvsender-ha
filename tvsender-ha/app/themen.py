@@ -8,7 +8,7 @@ Ablage unter /data (bleibt bei Updates erhalten, ist im HA-Backup):
 Ein Thema: {"name", "hintergrund", "original", "lage", "oben": [[name, entitaet]],
 "unten": [...], "radio": {"name", "url", ...} oder null, "lautstaerke": 0..100,
 "ablauf": [{"typ": "vollbild"|"kamera", "dauer": s} | {"typ": "video", "serie", "auswahl", "anzahl", "sterne"}
-           | {"typ": "kalender", "ordner", "erster_tag"} | {"typ": "fotos", "ordner", "tage", "dauer"}],
+           | {"typ": "kalender", "ordner", "erster_tag"} | {"typ": "fotos", "ordner", "tage", "dauer", "tageswechsel_s"}],
 "ueberblendung_s": s, "balken": true|false (Uhr und Werte oben und unten),
 "eigener_kanal": true|false (das Thema laeuft als eigener Kanal, unabhaengig von Live)}.
 Ohne Ablauf zeigt Live dauerhaft das Kamerabild (mischer.py); Kalender und Fotos: kalender.py.
@@ -369,7 +369,8 @@ def _kalender_element(e: dict, nr: int) -> dict:
     if tage not in FOTO_TAGE:
         raise ThemenFehler(f"Ablauf, Element {nr}: Tage {' oder '.join(FOTO_TAGE)}")
     return {"typ": "fotos", "ordner": ordner, "tage": tage,
-            "dauer": round(max(1.0, min(600.0, float(e.get("dauer") or 8))), 1)}
+            "dauer": round(max(1.0, min(600.0, float(e.get("dauer") or 8))), 1),
+            "tageswechsel_s": round(max(0.0, min(30.0, float(e.get("tageswechsel_s") or 0))), 1)}
 
 
 def _radio(radio) -> dict | None:

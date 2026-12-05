@@ -7,8 +7,9 @@ Ein Thema kann einen Ablauf haben, der in Schleife laeuft:
    "anzahl": n, "sterne": n}         Videos von liview, ganz (2772x1560) mit dem Hintergrund links und rechts
   {"typ": "kalender", "ordner": <unter /media>, "erster_tag": "12-01"}
                                     Bilderkalender: Tuerchen des Tages oeffnen (vollbild.py, kalender.py)
-  {"typ": "fotos", "ordner": ..., "tage": "heute" | "bisher", "dauer": s}
-                                    Fotos und Clips des Tages bzw. aller Tage bis heute, ganzes Bild
+  {"typ": "fotos", "ordner": ..., "tage": "heute" | "bisher", "dauer": s, "tageswechsel_s": s}
+                                    Fotos und Clips (mit Ton, das Radio wird leiser) des Tages bzw. aller
+                                    Tage bis heute, ganzes Bild; zwischen zwei Tagen kurz der Hintergrund
 Ohne Ablauf zeigt der Kanal dauerhaft das Kamerabild. Zwischen zwei Abschnitten wird ueberblendet
 (Mittelfeld, und die Balken, wenn ein Vollbild beteiligt ist), Vorgabe 2 s.
 
@@ -258,6 +259,7 @@ class Programm:
         self._mische_balken = Mischer(BREITE * 2 * BALKEN * 3 // 2)
         self._mische_voll_puffer: Mischer | None = None  # erst, wenn ein Vollbild-Abschnitt vorkommt (50 MB)
         self._thema_fuer_aufbau: dict = {}
+        self.ton = None  # radio.Radio des Laufs (setzt live.py), fuer den Ton von Clips
         self._nv12: dict = {}
         self._abschnitte: list = []
         self._i = -1
@@ -441,18 +443,26 @@ class Programm:
         if element["typ"] == "kalender":
             return [vollbild.KalenderAbschnitt(self, kalender, tag)]
         tage = [tag] if element.get("tage", "heute") == "heute" else list(range(1, tag + 1))
-        dateien = kalender.fotos([t for t in tage if t >= 1])
-        if not dateien:
+        je_tag = [(t, kalender.fotos([t])) for t in tage if t >= 1]
+        je_tag = [(t, d) for t, d in je_tag if d]
+        if not je_tag:
             log.info("Kalender %s: keine Fotos fuer Tag %s", ordner, ", ".join(map(str, tage)) or "-")
             return []
         hintergrund = self.szene.hintergrund(self._thema_fuer_aufbau)
         vorher = bisher[-1] if bisher and isinstance(bisher[-1], vollbild.KalenderAbschnitt) else None
+        # Pause beim Tageswechsel: so lange steht der Hintergrund, die Ueberblendung dorthin kommt dazu
+        pause = float(element.get("tageswechsel_s") or 0)
+        ueber = float(self._thema_fuer_aufbau.get("ueberblendung_s", UEBERBLENDUNG_S) or 0)
         abschnitte = []
-        for datei in dateien:
-            if datei.suffix.lower() in vollbild.CLIPS:
-                abschnitte.append(vollbild.ClipAbschnitt(self, datei, hintergrund))
-            else:
-                abschnitte.append(vollbild.FotoAbschnitt(self, datei, float(element.get("dauer") or 8), hintergrund))
+        for nr, (_, dateien) in enumerate(je_tag):
+            if nr and pause > 0:
+                abschnitte.append(vollbild.HintergrundAbschnitt(self, hintergrund, pause + ueber))
+            for datei in dateien:
+                if datei.suffix.lower() in vollbild.CLIPS:
+                    abschnitte.append(vollbild.ClipAbschnitt(self, datei, hintergrund))
+                else:
+                    abschnitte.append(vollbild.FotoAbschnitt(self, datei, float(element.get("dauer") or 8),
+                                                             hintergrund))
         if isinstance(abschnitte[0], vollbild.FotoAbschnitt):
             abschnitte[0].eingang = vorher  # direkt nach dem Kalender: das Foto waechst aus dem Tuerchen
         return abschnitte

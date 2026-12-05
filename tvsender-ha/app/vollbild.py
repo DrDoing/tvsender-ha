@@ -4,7 +4,8 @@ KalenderAbschnitt: Startbild (falls vorhanden) -> Kalender des Vortags -> Fahrt 
 das Tuerchen oeffnet sich (Ueberblendung auf den Kalender von heute) -> kurz stehen. Vor dem ersten Tag
 bleibt der Kalender zu, ohne erkennbares Tuerchen wird nur ueberblendet.
 FotoAbschnitt: ein Foto ganz auf dem (abgedunkelten) Hintergrund des Themas; direkt nach dem Kalender
-waechst es aus dem Tuerchen. ClipAbschnitt: ein kurzes Video (ohne Ton) ebenso.
+waechst es aus dem Tuerchen. ClipAbschnitt: ein kurzes Video ebenso; sein Ton wird ueber radio.einspielen()
+dazugemischt (das Radio wird so lange leiser). HintergrundAbschnitt: nur der Hintergrund (Pause beim Tageswechsel).
 
 Alle bereiten ihre Bilder in einem eigenen Faden vor (vorbereiten()); mischer.Programm ruft das fuer den
 naechsten Abschnitt schon auf, waehrend der vorige laeuft. Fahrten und Zoom rechnen auf den Ebenen des
@@ -23,7 +24,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageEnhance, ImageOps
 
-from . import quelle
+from . import quelle, radio
 from .kalender import BILDER, CLIPS, Kalender  # noqa: F401 - CLIPS nutzt mischer.py
 from .mischer import TAKT_BLENDE, TAKT_STEHEND, TAKT_VIDEO, Mischer, VideoAbschnitt
 from .szene import GROESSE, cover
@@ -320,8 +321,36 @@ class FotoAbschnitt(_Vorbereitet):
         self._bild = self._ebenen = self._aus = None
 
 
+class HintergrundAbschnitt(_Vorbereitet):
+    """Nur der Hintergrund des Themas (nicht abgedunkelt), z. B. kurz beim Wechsel zum naechsten Tag."""
+
+    def __init__(self, programm, hintergrund: Image.Image, dauer: float):
+        super().__init__(programm)
+        self.name = "Hintergrund"
+        self._hg, self.dauer = hintergrund, max(0.5, dauer)
+        self._rest = 0.0
+        self._bild: np.ndarray | None = None
+
+    def _laden(self) -> None:
+        self._bild = nv12_schnell(self._hg)
+
+    def gesamt(self) -> float:
+        return self.dauer
+
+    def voll(self, thema: dict, schritte: int = 1) -> np.ndarray:
+        self._rest = self.dauer - self._vergangen()
+        return self._bild if self._bild is not None else self.programm.voll
+
+    def takt(self) -> float:
+        return max(TAKT_VIDEO, min(TAKT_STEHEND, self._rest))
+
+    def _frei(self) -> None:
+        super()._frei()
+        self._bild = None
+
+
 class ClipAbschnitt(VideoAbschnitt):
-    """Kurzes Video (z. B. Live-Foto vom Telefon) ganz auf dem abgedunkelten Hintergrund, ohne Ton."""
+    """Kurzes Video (z. B. Live-Foto vom Telefon) ganz auf dem abgedunkelten Hintergrund, mit seinem Ton."""
 
     vollflaeche = True
     balken_t = 0.0
@@ -335,6 +364,7 @@ class ClipAbschnitt(VideoAbschnitt):
         self._bereit = threading.Event()
         self._flaeche: np.ndarray | None = None
         self._lage = (0, 0)
+        self._ton: bytes | None = None
 
     def vorbereiten(self) -> None:
         if self._faden is None:
@@ -354,6 +384,7 @@ class ClipAbschnitt(VideoAbschnitt):
             self.breite, self.hoehe = max(2, int(breite * f) // 2 * 2), max(2, int(hoehe * f) // 2 * 2)
             self._lage = ((B - self.breite) // 2 // 2 * 2, (H - self.hoehe) // 2 // 2 * 2)
             self._flaeche = nv12_schnell(_hintergrund(self._hg))
+            self._ton = _clip_ton(self.video.pfad)
         except Exception as fehler:  # noqa: BLE001 - Clip wird uebersprungen
             log.warning("%s: %s", self.name, fehler)
             self._ende.set()
@@ -375,6 +406,9 @@ class ClipAbschnitt(VideoAbschnitt):
             except Exception:  # noqa: BLE001 - queue.Empty
                 break
         if roh is not None:
+            if self._ton and self.programm.ton is not None:  # mit dem ersten Bild den Ton starten
+                self.programm.ton.einspielen(self._ton)
+            self._ton = None
             x, y = self._lage
             f = np.frombuffer(roh, np.uint8)
             zy = self._flaeche[:B * H].reshape(H, B)
@@ -393,6 +427,7 @@ class ClipAbschnitt(VideoAbschnitt):
     def beenden(self) -> None:
         super().beenden()
         self._flaeche = None
+        self._ton = None
         self.eingang_bild = None
 
 
@@ -402,6 +437,15 @@ def _laden_voll(pfad: Path) -> np.ndarray:
         if bild.size != GROESSE:
             bild = cover(bild, GROESSE)
         return nv12_schnell(bild)
+
+
+def _clip_ton(pfad: Path) -> bytes:
+    """Ton des Clips als rohes PCM wie das Radio; leer, wenn der Clip keinen hat."""
+    antwort = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(pfad), "-vn",
+         "-f", "s16le", "-ar", str(radio.RATE), "-ac", str(radio.KANAELE), "pipe:1"],
+        capture_output=True, timeout=60)
+    return antwort.stdout if antwort.returncode == 0 else b""
 
 
 def _clip_groesse(pfad: Path) -> tuple[int, int]:

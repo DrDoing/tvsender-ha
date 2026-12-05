@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1 – Clips mit Ton, Pause beim Tageswechsel
+
+- Clips im Ablauf-Element *Fotos* spielen ihren Ton; das Radio wird dafür sanft auf ein Viertel abgesenkt und danach wieder aufgeblendet.
+- *Fotos* mit „alle bis heute“: Pause beim Tageswechsel (Sekunden), in der der Hintergrund des Themas steht.
+
 ## 0.10.0 – Themen als eigene Kanäle, Kalender und Fotos
 
 - Neu: Ein Thema kann als eigener Kanal laufen („als eigener Kanal“), unabhängig vom Kanal „Live“, mit fester Nummer. Die Steuerung startet und stoppt ihn über den Namen des Themas.

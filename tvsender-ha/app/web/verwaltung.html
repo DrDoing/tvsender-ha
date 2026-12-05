@@ -201,7 +201,8 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     `<span class="kal">/media/<input class="ordner" size="16" placeholder="adventskalender" value="${esc(e.ordner || "")}"> ` +
     `<span class="kaltag">erster Tag <input class="erster" size="5" placeholder="12-01" value="${esc(e.erster_tag || "12-01")}"></span>` +
     `<span class="fot"><select class="tage">${optionen({heute: "von heute", bisher: "alle bis heute"}, e.tage || "heute")}</select> ` +
-    `je Foto <input class="fdauer" type="number" min="1" max="600" style="width:4em" value="${Number(e.dauer || 8)}"> s</span></span>` +
+    `je Foto <input class="fdauer" type="number" min="1" max="600" style="width:4em" value="${Number(e.dauer || 8)}"> s ` +
+    `<span class="wechsel">Pause beim Tageswechsel <input class="fpause" type="number" min="0" max="30" step="0.5" style="width:4em" value="${Number(e.tageswechsel_s || 0)}"> s</span></span></span>` +
     '<button data-z="hoch" title="nach oben">↑</button><button data-z="runter" title="nach unten">↓</button>' +
     '<button data-z="weg" title="entfernen">✕</button>';
   const zeigen = () => {
@@ -211,10 +212,12 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     z.querySelector(".kal").hidden = typ !== "kalender" && typ !== "fotos";
     z.querySelector(".kaltag").hidden = typ !== "kalender";
     z.querySelector(".fot").hidden = typ !== "fotos";
+    z.querySelector(".wechsel").hidden = z.querySelector(".tage").value !== "bisher";
     z.querySelector(".sterne").hidden = z.querySelector(".auswahl").value !== "sterne";
   };
   z.querySelector(".typ").onchange = zeigen;
   z.querySelector(".auswahl").onchange = zeigen;
+  z.querySelector(".tage").onchange = zeigen;
   zeigen();
   $("ablauf").append(z);
 }
@@ -224,7 +227,8 @@ function ablaufLesen() {
     const typ = z.querySelector(".typ").value, ordner = z.querySelector(".ordner").value.trim();
     if (typ === "kalender") return {typ, ordner, erster_tag: z.querySelector(".erster").value.trim()};
     if (typ === "fotos") return {typ, ordner, tage: z.querySelector(".tage").value,
-                                 dauer: Number(z.querySelector(".fdauer").value)};
+                                 dauer: Number(z.querySelector(".fdauer").value),
+                                 tageswechsel_s: Number(z.querySelector(".fpause").value)};
     if (typ !== "video") return {typ, dauer: Number(z.querySelector(".dauer").value)};
     return {typ, serie: z.querySelector(".serie").value, auswahl: z.querySelector(".auswahl").value,
             anzahl: Number(z.querySelector(".anzahl").value), sterne: Number(z.querySelector(".nsterne").value)};

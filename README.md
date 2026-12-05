@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.10.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.10.1**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -112,7 +112,7 @@ In der Seitenleiste von Home Assistant unter „TV-Sender“ (Ingress): Stand mi
 ```
 
 - *Kalender* (Ordner, erster Tag, z. B. `12-01`): Startbild → Kalender vom Vortag → Kamerafahrt auf das Türchen des Tages → es öffnet sich (Übergang zum Kalender von heute). Wo das Türchen liegt, erkennt tvsender-ha selbst aus dem Unterschied der beiden Bilder. Vor dem ersten Tag bleibt der Kalender zu, nach dem letzten ist alles offen.
-- *Fotos* (Ordner, „von heute“ oder „alle bis heute“, Sekunden je Foto): die Fotos und Clips des Tages bzw. aller Tage bis heute auf dem abgedunkelten Hintergrund des Themas; Clips laufen ohne Ton, das Radio spielt weiter. Direkt nach dem Kalender wächst das erste Foto aus dem Türchen.
+- *Fotos* (Ordner, „von heute“ oder „alle bis heute“, Sekunden je Foto, bei „alle bis heute“ eine Pause beim Tageswechsel): die Fotos und Clips des Tages bzw. aller Tage bis heute auf dem abgedunkelten Hintergrund des Themas; beim Wechsel zum nächsten Tag steht so lange der Hintergrund. Clips spielen ihren Ton, das Radio wird währenddessen auf ein Viertel abgesenkt. Direkt nach dem Kalender wächst das erste Foto aus dem Türchen.
 
 Beispiel eines Themas (so steht es in `/data/themen.json`; eingestellt wird es in der Verwaltung):
 
@@ -121,7 +121,7 @@ Beispiel eines Themas (so steht es in `/data/themen.json`; eingestellt wird es i
  "radio": {"name": "Weihnachtsradio", "url": "https://…"}, "lautstaerke": 40,
  "ablauf": [{"typ": "kalender", "ordner": "adventskalender", "erster_tag": "12-01"},
             {"typ": "fotos", "ordner": "adventskalender", "tage": "heute", "dauer": 8},
-            {"typ": "fotos", "ordner": "adventskalender", "tage": "bisher", "dauer": 6}]}
+            {"typ": "fotos", "ordner": "adventskalender", "tage": "bisher", "dauer": 6, "tageswechsel_s": 2}]}
 ```
 
 Als Hintergrund des Themas eignet sich das Startbild des Kalenders.

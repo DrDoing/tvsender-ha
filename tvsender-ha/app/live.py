@@ -168,6 +168,7 @@ class Live(Kanal):
         verbindung = None
         self.zustand["laeuft_seit"] = datetime.now().astimezone().isoformat(timespec="seconds")
         programm = mischer.Programm(self.szene, self._liview)
+        programm.ton = ton  # Clips spielen ihren Ton ueber das Radio ein
         ausgabe = None
         try:
             verbindung, _ = server.accept()  # ffmpeg verbindet sich beim Oeffnen der Eingaben
