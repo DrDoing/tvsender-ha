@@ -39,6 +39,11 @@ STARTFEHLER_S = 15
 # Nach einem Start per Automation so lange laufen, auch wenn der Fernseher noch nicht abruft
 SCHONFRIST_S = 180
 ENDE_EREIGNIS = "tvsender_ha_live_ende"
+# Die Zeitmarken der Bilder im Live-ffmpeg kommen aus der Zahl der gesendeten Bilder, die des Tons aus der Zahl der
+# Abtastwerte. Haengt die Bildausgabe hinterher (beim Start richtet ffmpeg erst die Grafikeinheit ein und liest einige
+# Sekunden nichts), holt sie das nach, damit Bild und Ton auf derselben Zeit bleiben; nur bei mehr als so viel Rueckstand
+# setzt sie neu an.
+AUFHOLEN_MAX_S = 15
 
 
 class Live(Kanal):
@@ -313,7 +318,8 @@ class _Ausgabe:
                 warten = start + bilder / FPS - time.monotonic()
                 if warten > 0:
                     self._ende.wait(warten)
-                elif warten < -2:  # mehr als 2 s hinterher: nicht alles nachholen
+                elif warten < -AUFHOLEN_MAX_S:  # weit hinterher (ffmpeg kommt dauerhaft nicht nach): neu ansetzen
+                    log.warning("Live: Bildausgabe %.1f s hinterher, setzt neu an (Ton und Bild verschieben sich)", -warten)
                     start = time.monotonic() - bilder / FPS
         except OSError as fehler:
             self.fehler = fehler

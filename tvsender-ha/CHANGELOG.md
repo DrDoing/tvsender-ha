@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.3 – Bild und Ton auf derselben Zeit
+
+- Behoben: Bild und Ton des Live-Stroms lagen um einige Sekunden auseinander (gemessen 4,2 s), weil die Bildausgabe nach dem Start (ffmpeg richtet erst die Grafikeinheit ein) den Rückstand verwarf, statt ihn aufzuholen, während der Ton aufholte. Jetzt holt auch das Bild bis zu 15 s Rückstand nach; ein größerer Rückstand steht als Warnung im Protokoll. Damit passt auch der Ton von Clips wieder zum Bild.
+
 ## 0.10.2 – Clip-Ton passend zum Bild
 
 - Behoben: Der Ton von Clips lief versetzt zum Bild. Bild und Ton bekommen im Live-Strom ihre Zeit aus der Zahl der gesendeten Bilder bzw. Abtastwerte, und beide Zähler laufen nicht gleich. Der Clip-Ton wird jetzt an der Stelle der Tonspur eingefügt, die zur Zeit seines ersten Bilds gehört. Der gemessene Versatz steht im Protokoll („Clip-Ton: … Versatz“).
