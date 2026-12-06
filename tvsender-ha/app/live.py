@@ -63,6 +63,7 @@ class Live(Kanal):
         # "bis_text": iso|None, "schonfrist": monotonic}
         self._steuerung: dict | None = None
         self._steuer_sperre = _threading.Lock()
+        self._von_vorn = _threading.Event()  # Start per Steuerung: laufenden Ablauf von vorn beginnen
 
     def benutzt(self) -> None:
         self._zuletzt = time.monotonic()
@@ -94,6 +95,7 @@ class Live(Kanal):
                 if bis else None, "schonfrist": jetzt + SCHONFRIST_S}
         log.info("Live per Automation gestartet: Thema %s%s", self._steuerung["name"],
                  f", {dauer_min:g} min" if bis else "")
+        self._von_vorn.set()  # laeuft der Kanal schon, beginnt der Ablauf von vorn (z. B. Kalender)
         return self.steuerung()
 
     def stoppen(self) -> dict:
@@ -187,6 +189,9 @@ class Live(Kanal):
                 ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
                 self.zustand["radio"] = dict(ton.zustand)
                 beginn = time.monotonic()
+                if self._von_vorn.is_set():
+                    self._von_vorn.clear()
+                    programm.von_vorn()
                 takt = programm.bild(datetime.now().astimezone(), thema, self.werte)
                 ausgabe.uebergeben(programm.voll, bewegt=takt < 1)
                 self.zustand["programm"] = dict(programm.zustand)

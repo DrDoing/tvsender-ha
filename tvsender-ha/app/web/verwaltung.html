@@ -192,13 +192,14 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
   z.className = "wert ablauf";
   const serienWahl = {alle: "alle Serien", ...Object.fromEntries(serien.map(s => [s.serie, s.titel]))};
   z.innerHTML = `<select class="typ">${optionen({vollbild: "Vollbild", kamera: "Kamerabild", video: "Videos",
-                                                 kalender: "Kalender", fotos: "Fotos"}, e.typ)}</select>` +
+                                                 kalender: "Kalender", fotos: "Fotos", tagesvideo: "Tagesvideo"}, e.typ)}</select>` +
     `<span class="stand">Dauer <input class="dauer" type="number" min="0" max="3600" style="width:5em" value="${Number(e.dauer ?? 30)}"> s</span>` +
     `<span class="vid"><select class="serie">${optionen(serienWahl, e.serie || "alle")}</select> ` +
     `<select class="auswahl">${optionen(AUSWAHL, e.auswahl || "neueste")}</select> ` +
     `<span class="sterne">ab <input class="nsterne" type="number" min="1" max="5" style="width:3.5em" value="${Number(e.sterne || 4)}"> ★</span> ` +
     `Anzahl <input class="anzahl" type="number" min="1" max="20" style="width:4em" value="${Number(e.anzahl || 1)}"></span>` +
     `<span class="kal">/media/<input class="ordner" size="16" placeholder="adventskalender" value="${esc(e.ordner || "")}"> ` +
+    `<span class="tvp">Vollbild davor/danach <input class="tpause" type="number" min="0" max="30" step="0.5" style="width:4em" value="${Number(e.pause_s ?? 2)}"> s</span>` +
     `<span class="kaltag">erster Tag <input class="erster" size="5" placeholder="12-01" value="${esc(e.erster_tag || "12-01")}"></span>` +
     `<span class="fot"><select class="tage">${optionen({heute: "von heute", bisher: "alle bis heute"}, e.tage || "heute")}</select> ` +
     `je Foto <input class="fdauer" type="number" min="1" max="600" style="width:4em" value="${Number(e.dauer || 8)}"> s ` +
@@ -209,7 +210,8 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     const typ = z.querySelector(".typ").value, video = typ === "video";
     z.querySelector(".stand").hidden = typ !== "vollbild" && typ !== "kamera";
     z.querySelector(".vid").hidden = !video;
-    z.querySelector(".kal").hidden = typ !== "kalender" && typ !== "fotos";
+    z.querySelector(".kal").hidden = typ !== "kalender" && typ !== "fotos" && typ !== "tagesvideo";
+    z.querySelector(".tvp").hidden = typ !== "tagesvideo";
     z.querySelector(".kaltag").hidden = typ !== "kalender";
     z.querySelector(".fot").hidden = typ !== "fotos";
     z.querySelector(".wechsel").hidden = z.querySelector(".tage").value !== "bisher";
@@ -226,6 +228,7 @@ function ablaufLesen() {
   return [...$("ablauf").children].map(z => {
     const typ = z.querySelector(".typ").value, ordner = z.querySelector(".ordner").value.trim();
     if (typ === "kalender") return {typ, ordner, erster_tag: z.querySelector(".erster").value.trim()};
+    if (typ === "tagesvideo") return {typ, ordner, pause_s: Number(z.querySelector(".tpause").value)};
     if (typ === "fotos") return {typ, ordner, tage: z.querySelector(".tage").value,
                                  dauer: Number(z.querySelector(".fdauer").value),
                                  tageswechsel_s: Number(z.querySelector(".fpause").value)};

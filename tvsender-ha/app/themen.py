@@ -44,7 +44,7 @@ ORIGINAL = "original.jpg"
 LAUTSTAERKE = 50
 RADIO_FELDER = ("name", "url", "codec", "bitrate", "land", "favicon", "uuid")
 ABLAUF_MAX = 20
-TYPEN = ("vollbild", "kamera", "video", "kalender", "fotos")
+TYPEN = ("vollbild", "kamera", "video", "kalender", "fotos", "tagesvideo")
 FOTO_TAGE = ("heute", "bisher")
 SERIE_MUSTER = re.compile(r"^[a-z0-9-]{1,60}$")
 
@@ -336,7 +336,7 @@ def _ablauf(liste) -> list:
             if e["typ"] in ("vollbild", "kamera"):
                 ablauf.append({"typ": e["typ"], "dauer": max(0, min(3600, int(e.get("dauer") or 0)))})
                 continue
-            if e["typ"] in ("kalender", "fotos"):
+            if e["typ"] in ("kalender", "fotos", "tagesvideo"):
                 ablauf.append(_kalender_element(e, nr))
                 continue
             serie = str(e.get("serie") or "alle")
@@ -365,6 +365,9 @@ def _kalender_element(e: dict, nr: int) -> dict:
         if not erster_tag_gueltig(erster):
             raise ThemenFehler(f"Ablauf, Element {nr}: erster Tag als MM-TT, z. B. 12-01")
         return {"typ": "kalender", "ordner": ordner, "erster_tag": erster}
+    if e["typ"] == "tagesvideo":
+        return {"typ": "tagesvideo", "ordner": ordner,
+                "pause_s": round(max(0.0, min(30.0, float(e.get("pause_s", 2) or 0))), 1)}
     tage = str(e.get("tage") or "heute")
     if tage not in FOTO_TAGE:
         raise ThemenFehler(f"Ablauf, Element {nr}: Tage {' oder '.join(FOTO_TAGE)}")

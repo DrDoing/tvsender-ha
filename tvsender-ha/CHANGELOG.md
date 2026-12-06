@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.4 – Tagesvideo, Start von vorn
+
+- Neu: Ablauf-Element *Tagesvideo*: das Video des Tages (`tagesvideo*` im Tagesordner) ohne Ton, das Radio läuft weiter; davor und danach kurz der Hintergrund. Es fehlt unter den Fotos und im Rückblick.
+- Neu: Ein Start über die Steuerung beginnt den Ablauf eines laufenden Kanals von vorn (z. B. der Adventskalender mit dem Türchen).
+- Clips ohne Drehangabe werden auf der Grafikeinheit dekodiert (große Tagesvideos).
+
 ## 0.10.3 – Bild und Ton auf derselben Zeit
 
 - Behoben: Bild und Ton des Live-Stroms lagen um einige Sekunden auseinander (gemessen 4,2 s), weil die Bildausgabe nach dem Start (ffmpeg richtet erst die Grafikeinheit ein) den Rückstand verwarf, statt ihn aufzuholen, während der Ton aufholte. Jetzt holt auch das Bild bis zu 15 s Rückstand nach; ein größerer Rückstand steht als Warnung im Protokoll. Damit passt auch der Ton von Clips wieder zum Bild.

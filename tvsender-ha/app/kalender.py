@@ -3,7 +3,9 @@
   <ordner>/kalender/   Kalenderbilder, gleich gross und deckungsgleich: die Zahl am Ende des
                        Namens ist die Stufe (...-00 = alle Tuerchen zu, ...-05 = Tuerchen 1-5 offen);
                        ein Bild mit "start" im Namen ist das Startbild (optional, z. B. ohne Tuerchen)
-  <ordner>/01 ... /24  Fotos (jpg, png, webp) und kurze Clips (mov, mp4) des Tages, nach Dateiname
+  <ordner>/01 ... /24  Fotos (jpg, png, webp) und kurze Clips (mov, mp4) des Tages, nach Dateiname;
+                       ein Video, dessen Name mit "tagesvideo" beginnt, ist das Video des Tages (nur an
+                       diesem Tag, nicht unter den Fotos und nicht im Rueckblick)
 
 Wo sich ein Tuerchen befindet, ergibt sich aus dem Unterschied zwischen Stufe n-1 und n; das Ergebnis
 wird unter /data zwischengespeichert. Der Tag ergibt sich aus dem Datum und dem ersten Tag ("12-01").
@@ -22,6 +24,7 @@ from PIL import Image, ImageFilter
 log = logging.getLogger("tv_sender.kalender")
 
 BILDER = (".jpg", ".jpeg", ".png", ".webp")
+TAGESVIDEO = "tagesvideo"
 CLIPS = (".mov", ".mp4", ".m4v")
 STUFE = re.compile(r"(\d+)\D*$")
 ORDNER = re.compile(r"^[\w][\w .-]{0,79}(/[\w][\w .-]{0,79}){0,3}$")
@@ -136,20 +139,28 @@ class Kalender:
     # --- Fotos -------------------------------------------------------------
 
     def fotos(self, tage: list[int]) -> list[Path]:
-        """Fotos und Clips der Tage, je Tag nach Dateiname; Ordner "05" oder "5"."""
+        """Fotos und Clips der Tage, je Tag nach Dateiname; Ordner "05" oder "5"; ohne Tagesvideo."""
         liste = []
         for tag in tage:
-            for name in (f"{tag:02d}", str(tag)):
-                ordner = self.ordner / name
-                if ordner.is_dir():
-                    try:
-                        liste += sorted((p for p in ordner.iterdir()
-                                         if p.is_file() and p.suffix.lower() in BILDER + CLIPS),
-                                        key=lambda p: p.name.lower())
-                    except OSError as fehler:
-                        log.warning("Fotos %s nicht lesbar: %s", ordner, fehler)
-                    break
+            liste += [p for p in self._tagesdateien(tag) if not p.name.lower().startswith(TAGESVIDEO)]
         return liste
+
+    def tagesvideo(self, tag: int) -> Path | None:
+        """Das Video des Tages (Name beginnt mit "tagesvideo"), None ohne."""
+        return next((p for p in self._tagesdateien(tag)
+                     if p.name.lower().startswith(TAGESVIDEO) and p.suffix.lower() in CLIPS), None)
+
+    def _tagesdateien(self, tag: int) -> list[Path]:
+        for name in (f"{tag:02d}", str(tag)):
+            ordner = self.ordner / name
+            if ordner.is_dir():
+                try:
+                    return sorted((p for p in ordner.iterdir() if p.is_file() and p.suffix.lower() in BILDER + CLIPS),
+                                  key=lambda p: p.name.lower())
+                except OSError as fehler:
+                    log.warning("Fotos %s nicht lesbar: %s", ordner, fehler)
+                    return []
+        return []
 
 
 def _unterschied(a: Path, b: Path) -> tuple[int, int, int, int] | None:

@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageEnhance, ImageOps
 
-from . import quelle, radio
+from . import gpu, quelle, radio
 from .kalender import BILDER, CLIPS, Kalender  # noqa: F401 - CLIPS nutzt mischer.py
 from .mischer import TAKT_BLENDE, TAKT_STEHEND, TAKT_VIDEO, Mischer, VideoAbschnitt
 from .szene import GROESSE, cover
@@ -355,9 +355,10 @@ class ClipAbschnitt(VideoAbschnitt):
     vollflaeche = True
     balken_t = 0.0
 
-    def __init__(self, programm, pfad: Path, hintergrund: Image.Image):
+    def __init__(self, programm, pfad: Path, hintergrund: Image.Image, mit_ton: bool = True):
         super().__init__(programm, quelle.Video(pfad, "", datetime.now(), 0.0, "clip"))
-        self.name = f"Clip {pfad.parent.name}/{pfad.name}"
+        self.name = f"{'Clip' if mit_ton else 'Tagesvideo'} {pfad.parent.name}/{pfad.name}"
+        self._mit_ton = mit_ton
         self.eingang = None
         self.eingang_bild = None
         self._hg = hintergrund
@@ -379,12 +380,12 @@ class ClipAbschnitt(VideoAbschnitt):
 
     def _lesen(self) -> None:
         try:
-            breite, hoehe = _clip_groesse(self.video.pfad)
+            breite, hoehe, drehung = _clip_groesse(self.video.pfad)
             f = min(B / breite, H / hoehe)
             self.breite, self.hoehe = max(2, int(breite * f) // 2 * 2), max(2, int(hoehe * f) // 2 * 2)
             self._lage = ((B - self.breite) // 2 // 2 * 2, (H - self.hoehe) // 2 // 2 * 2)
             self._flaeche = nv12_schnell(_hintergrund(self._hg))
-            self._ton = _clip_ton(self.video.pfad)
+            self._ton = _clip_ton(self.video.pfad) if self._mit_ton else None
         except Exception as fehler:  # noqa: BLE001 - Clip wird uebersprungen
             log.warning("%s: %s", self.name, fehler)
             self._ende.set()
@@ -392,8 +393,11 @@ class ClipAbschnitt(VideoAbschnitt):
             return
         self._bereit.set()
         groesse = self.breite * self.hoehe * 3 // 2
-        if not self._ende.is_set() and not self._dekodieren(False, groesse):  # klein: auf der CPU
-            log.warning("%s: kein Bild", self.name)
+        # Ungedrehte Videos (z. B. Tagesvideos in 4K) auf der Grafikeinheit, sonst auf der CPU (ffmpeg dreht dort)
+        for vaapi in ([True, False] if drehung == 0 and gpu.vaapi() else [False]):
+            if self._ende.is_set() or self._dekodieren(vaapi, groesse):
+                break
+            log.warning("%s: Dekodieren %s ergab kein Bild", self.name, "mit vaapi" if vaapi else "")
         self._ende.set()
 
     def voll(self, thema: dict, schritte: int = 1) -> np.ndarray:
@@ -449,7 +453,7 @@ def _clip_ton(pfad: Path) -> bytes:
     return antwort.stdout if antwort.returncode == 0 else b""
 
 
-def _clip_groesse(pfad: Path) -> tuple[int, int]:
+def _clip_groesse(pfad: Path) -> tuple[int, int, int]:
     """Breite und Hoehe wie gezeigt (Drehung des Telefons beruecksichtigt; ffmpeg dreht von selbst)."""
     antwort = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
@@ -460,4 +464,4 @@ def _clip_groesse(pfad: Path) -> tuple[int, int]:
     drehung = next((int(d.get("rotation", 0)) for d in strom.get("side_data_list", []) if "rotation" in d), 0)
     if abs(drehung) % 180 == 90:
         breite, hoehe = hoehe, breite
-    return breite, hoehe
+    return breite, hoehe, drehung

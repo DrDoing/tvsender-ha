@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.10.3**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.10.4**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -123,6 +123,10 @@ Beispiel eines Themas (so steht es in `/data/themen.json`; eingestellt wird es i
             {"typ": "fotos", "ordner": "adventskalender", "tage": "heute", "dauer": 8},
             {"typ": "fotos", "ordner": "adventskalender", "tage": "bisher", "dauer": 6, "tageswechsel_s": 2}]}
 ```
+
+- *Tagesvideo* (Ordner, Vollbild davor und danach in s): ein Video im Tagesordner, dessen Name mit `tagesvideo` beginnt (z. B. `06/tagesvideo-eislaeufer.mp4`), läuft nur an seinem Tag, ohne Ton (das Radio spielt weiter); es erscheint nicht unter den Fotos und nicht im Rückblick. Gibt es keins, entfällt das Element.
+
+Ein Start über die Steuerung (`/steuerung/start`, z. B. ein Knopf im Dashboard) beginnt den Ablauf eines schon laufenden Kanals von vorn.
 
 Als Hintergrund des Themas eignet sich das Startbild des Kalenders.
 

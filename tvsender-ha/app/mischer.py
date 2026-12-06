@@ -10,6 +10,9 @@ Ein Thema kann einen Ablauf haben, der in Schleife laeuft:
   {"typ": "fotos", "ordner": ..., "tage": "heute" | "bisher", "dauer": s, "tageswechsel_s": s}
                                     Fotos und Clips (mit Ton, das Radio wird leiser) des Tages bzw. aller
                                     Tage bis heute, ganzes Bild; zwischen zwei Tagen kurz der Hintergrund
+  {"typ": "tagesvideo", "ordner": ..., "pause_s": s}
+                                    das Video des Tages ("tagesvideo*" im Tagesordner) ohne Ton, das Radio
+                                    laeuft weiter; davor und danach kurz der Hintergrund; ohne Video nichts
 Ohne Ablauf zeigt der Kanal dauerhaft das Kamerabild. Zwischen zwei Abschnitten wird ueberblendet
 (Mittelfeld, und die Balken, wenn ein Vollbild beteiligt ist), Vorgabe 2 s.
 
@@ -297,6 +300,10 @@ class Programm:
         self._mische_voll_puffer = None
         self._nv12.clear()
 
+    def von_vorn(self) -> None:
+        """Den Ablauf beim naechsten Bild mit dem ersten Element neu beginnen (Start per Steuerung)."""
+        self._ablauf_schluessel = None
+
     def mische_voll(self, a: np.ndarray, b: np.ndarray, t: float) -> np.ndarray:
         """Ueberblendung zweier ganzer Bilder (nv12 3840x2160)."""
         if self._mische_voll_puffer is None:
@@ -423,7 +430,7 @@ class Programm:
                     log.exception("Videos fuer den Ablauf nicht lesbar")
                     videos = []
                 abschnitte += [VideoAbschnitt(self, v) for v in videos]
-            elif typ in ("kalender", "fotos"):
+            elif typ in ("kalender", "fotos", "tagesvideo"):
                 try:
                     abschnitte += self._kalender_abschnitte(element, ablauf, abschnitte)
                 except Exception:  # noqa: BLE001 - ohne Kalender geht es mit dem naechsten Element weiter
@@ -443,6 +450,18 @@ class Programm:
         tag = kalender.tag(date.today(), erster)
         if element["typ"] == "kalender":
             return [vollbild.KalenderAbschnitt(self, kalender, tag)]
+        if element["typ"] == "tagesvideo":
+            video = kalender.tagesvideo(tag)
+            if video is None:
+                return []
+            hintergrund = self.szene.hintergrund(self._thema_fuer_aufbau)
+            ueber = float(self._thema_fuer_aufbau.get("ueberblendung_s", UEBERBLENDUNG_S) or 0)
+            pause = float(element.get("pause_s", 2) or 0)
+            clip = vollbild.ClipAbschnitt(self, video, hintergrund, mit_ton=False)
+            if pause <= 0:
+                return [clip]
+            return [vollbild.HintergrundAbschnitt(self, hintergrund, pause + ueber), clip,
+                    vollbild.HintergrundAbschnitt(self, hintergrund, pause + ueber)]
         tage = [tag] if element.get("tage", "heute") == "heute" else list(range(1, tag + 1))
         je_tag = [(t, kalender.fotos([t])) for t in tage if t >= 1]
         je_tag = [(t, d) for t, d in je_tag if d]
