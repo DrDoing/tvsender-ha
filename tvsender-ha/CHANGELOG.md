@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.5 – schärfere Videos
+
+- Live- und Themen-Kanäle werden mit 16 Mbit/s (Spitzen 25) statt 8 Mbit/s kodiert; bewegte Videos (Tagesvideos, Clips) verpixelten sonst sichtbar.
+
 ## 0.10.4 – Tagesvideo, Start von vorn
 
 - Neu: Ablauf-Element *Tagesvideo*: das Video des Tages (`tagesvideo*` im Tagesordner) ohne Ton, das Radio läuft weiter; davor und danach kurz der Hintergrund. Es fehlt unter den Fotos und im Rückblick.

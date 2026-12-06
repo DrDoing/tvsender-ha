@@ -23,7 +23,8 @@ GERAET = os.environ.get("TV_SENDER_VAAPI", "/dev/dri/renderD128")
 BREITE, HOEHE = 3840, 2160
 FPS = 25
 GOP = 2 * FPS
-BITRATE, MAXRATE, BUFSIZE = "8M", "10M", "16M"
+# Wie die liview-Videos (12M VBR, Spitze 25M): mit 8M verpixelten bewegte Videos (Tagesvideos, Clips) sichtbar
+BITRATE, MAXRATE, BUFSIZE = "16M", "25M", "32M"
 FARBE = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 PROBE_TIMEOUT_S = 60
 FARBANGABEN = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
