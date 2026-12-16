@@ -90,11 +90,16 @@ class Kalender:
 
     def tag(self, heute: date, erster_tag: str = "12-01") -> int:
         """Stufe fuer heute: 0 vor dem ersten Tag, sonst Tag 1, 2, ... bis zur letzten Stufe."""
+        return min(self.letzte_stufe(), self.laufender_tag(heute, erster_tag))
+
+    @staticmethod
+    def laufender_tag(heute: date, erster_tag: str) -> int:
+        """Tatsächlicher Tag, auch wenn die letzte Tür bereits offen ist."""
         monat, tag = (int(x) for x in ERSTER_TAG.match(erster_tag).groups())
         beginn = date(heute.year, monat, tag)
         if (beginn - heute).days > 183:  # Januar: der Kalender vom vergangenen Dezember
             beginn = date(heute.year - 1, monat, tag)
-        return max(0, min(self.letzte_stufe(), (heute - beginn).days + 1))
+        return max(0, (heute - beginn).days + 1)
 
     # --- Tuerchen ----------------------------------------------------------
 

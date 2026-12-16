@@ -371,7 +371,10 @@ def _kalender_element(e: dict, nr: int) -> dict:
     tage = str(e.get("tage") or "heute")
     if tage not in FOTO_TAGE:
         raise ThemenFehler(f"Ablauf, Element {nr}: Tage {' oder '.join(FOTO_TAGE)}")
-    return {"typ": "fotos", "ordner": ordner, "tage": tage,
+    ton = e.get("clip_ton", "heute")
+    if ton not in ("heute", "immer", "aus"):
+        raise ThemenFehler(f"Ablauf, Element {nr}: Ungültiger Clip-Ton")
+    return {"typ": "fotos", "ordner": ordner, "tage": tage, "clip_ton": ton,
             "dauer": round(max(1.0, min(600.0, float(e.get("dauer") or 8))), 1),
             "tageswechsel_s": round(max(0.0, min(30.0, float(e.get("tageswechsel_s") or 0))), 1)}
 

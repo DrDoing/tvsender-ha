@@ -25,6 +25,7 @@ class Options:
     zeitraffer_anzahl: int
     serien_anzahl: int
     log_level: str
+    leistung_sensor: str = ""
 
 
 def load(path: Path = OPTIONS_PATH) -> Options:
@@ -33,5 +34,6 @@ def load(path: Path = OPTIONS_PATH) -> Options:
         liview_path=Path(raw.get("liview_path", "/media/liview")),
         zeitraffer_anzahl=int(raw.get("zeitraffer_anzahl", 10)),
         serien_anzahl=int(raw.get("serien_anzahl", 7)),
+        leistung_sensor=(raw.get("leistung_sensor") or "").strip(),
         log_level=raw.get("log_level", "info"),
     )

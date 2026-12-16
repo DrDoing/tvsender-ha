@@ -29,6 +29,7 @@ VORSCHAU = (960, 540)
 
 class Verwaltung:
     def __init__(self, live, liview: Path, themen, sender, hls_root: Path = config.HLS_ROOT):
+        self.leistung = None
         self.live = live
         self.liview = liview
         self.themen = themen
@@ -51,6 +52,8 @@ class Verwaltung:
             "kanaele": [{"nr": k.nr, "name": k.name, "titel": k.titel} for k in self.sender.kanaele()],
             "themenkanaele": [{"nr": k.nr, "titel": k.titel, **k.zustand, "aktiv": k.aktiv(),
                                "steuerung": k.steuerung()} for k in self.sender.themenkanaele()],
+            "leistung": self.leistung.verlauf() if self.leistung else None,
+            "leistung_sensor": self.leistung.sensor if self.leistung else "",
             "speicher": system.speicher(self.hls_root),
             "steuerung": {**self.live.steuerung(), "adresse": f"http://{socket.gethostname()}:{config.PORT}"},
         }

@@ -5,6 +5,7 @@ import signal
 import threading
 
 from . import config, web
+from .leistung import Diagnose
 from .live import Live, ThemenKanal
 from .protokoll import PUFFER
 from .sender import Abrufkanal, Sender
@@ -37,7 +38,10 @@ def main() -> None:
                     themen, lambda tid: ThemenKanal(tid, config.HLS_ROOT, opts.liview_path, themen))
     sender.start()
 
-    httpd = web.server(config.PORT, config.HLS_ROOT, sender, Verwaltung(live, opts.liview_path, themen, sender))
+    verwaltung = Verwaltung(live, opts.liview_path, themen, sender)
+    verwaltung.leistung = Diagnose(live, sender, opts.leistung_sensor)
+    threading.Thread(target=verwaltung.leistung.sammeln, args=(stop,), name="leistung", daemon=True).start()
+    httpd = web.server(config.PORT, config.HLS_ROOT, sender, verwaltung)
 
     def beenden(*_):
         log.info("TV-Sender wird beendet")

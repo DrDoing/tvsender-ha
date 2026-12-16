@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 – Leistungsdiagnose und Clip-Ton
+
+- Die Verwaltung zeigt während Live- und Themensendungen Messwerte im 10-Sekunden-Takt. Der Verlauf der letzten 8.640 Messpunkte lässt sich als JSON herunterladen. Optional liefert eine HA-Entität über die App-Option `leistung_sensor` die Leistung der Steckdose.
+- Wiederholte Bilder werden je Sendelauf gezählt. Auflösung, Bildrate und Encoder bleiben unverändert.
+- Im Ablauf unter **Fotos → Clip-Ton** gilt auch für bestehende Abläufe standardmäßig **nur am aktuellen Tag**. Mit **immer** ist der Ton wie bisher bei jedem Clip zu hören. **Aus** schaltet alle Clips stumm. Tagesvideos bleiben stumm.
+
 ## 0.10.5 – schärfere Videos
 
 - Live- und Themen-Kanäle werden mit 16 Mbit/s (Spitzen 25) statt 8 Mbit/s kodiert; bewegte Videos (Tagesvideos, Clips) verpixelten sonst sichtbar.

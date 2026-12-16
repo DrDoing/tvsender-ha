@@ -355,9 +355,10 @@ class ClipAbschnitt(VideoAbschnitt):
     vollflaeche = True
     balken_t = 0.0
 
-    def __init__(self, programm, pfad: Path, hintergrund: Image.Image, mit_ton: bool = True):
+    def __init__(self, programm, pfad: Path, hintergrund: Image.Image, mit_ton: bool = True,
+                 *, tagesvideo: bool = False):
         super().__init__(programm, quelle.Video(pfad, "", datetime.now(), 0.0, "clip"))
-        self.name = f"{'Clip' if mit_ton else 'Tagesvideo'} {pfad.parent.name}/{pfad.name}"
+        self.name = f"{'Tagesvideo' if tagesvideo else 'Clip'} {pfad.parent.name}/{pfad.name}"
         self._mit_ton = mit_ton
         self.eingang = None
         self.eingang_bild = None

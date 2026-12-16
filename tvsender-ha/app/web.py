@@ -139,6 +139,8 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                 return self._datei(WEB_DIR / "verwaltung.html", "text/html; charset=utf-8")
             if pfad == VERWALTUNG + "status":
                 return self._json(verwaltung.status())
+            if pfad == VERWALTUNG + "leistung":
+                return self._json(verwaltung.leistung.verlauf(alle=True) if verwaltung.leistung else [])
             if pfad == VERWALTUNG + "diagnose":
                 return self._json(verwaltung.diagnose())
             if pfad == VERWALTUNG + "protokoll":

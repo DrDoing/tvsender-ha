@@ -131,3 +131,17 @@ Ein Start über die Steuerung (`/steuerung/start`, z. B. ein Knopf im Dashboard)
 Als Hintergrund des Themas eignet sich das Startbild des Kalenders.
 
 **Radio:** Im Thema lässt sich ein Sender aus dem Senderverzeichnis [radio-browser.info](https://www.radio-browser.info) suchen, im Browser probehören und mit einer Lautstärke wählen. Ohne Sender hat Live eine stille Tonspur. Die Suche geht von der App aus an radio-browser.info; übertragen wird nur der Suchbegriff. Der Ton hat dieselbe Verzögerung wie das Bild. Beim ersten Start entsteht das Thema „Standard“ mit dem Hintergrundbild von liview-ha. Abgelegt wird alles unter `/data` der App und ist damit im HA-Backup.
+
+## Leistungsdiagnose ab 0.11.0
+
+Unter **TV-Sender → Leistungsdiagnose** steht die letzte Messung mit Zeitstempel. Während Live oder ein Themenkanal sendet, erfasst die App alle 10 Sekunden eine Stichprobe, auch bei geschlossener Verwaltung. Der JSON-Download enthält bis zu 8.640 Stichproben (24 Stunden Sendebetrieb) im Arbeitsspeicher. Vor einem Neustart herunterladen, danach ist der Verlauf leer.
+
+Optional in der App-Konfiguration bei `leistung_sensor` die Entitäts-ID einer Steckdose mit Einheit W oder kW eintragen. Das ist die Leistung des gesamten angeschlossenen Geräts. Für Vergleiche die Grundlast abziehen und Zeiträume mit mehreren Kanälen gesondert betrachten. Der Inhalt ist eine Momentaufnahme, kurze Clips und Übergänge können zwischen zwei Messungen liegen.
+
+- CPU der App aus cgroup v2 einschließlich FFmpeg, 100 % pro Kern. Der FFmpeg-Anteil erfasst Prozesse, die an beiden Messpunkten laufen. Kurzlebige Prozesse fehlen dabei. RAM umfasst auch den Cache der App.
+- GPU ist der allgemeine Auslastungswert des Grafiktreibers, sofern im Container lesbar. Er zeigt nicht separat die Auslastung des Videoencoders.
+- Pro Kanal stehen die an FFmpeg übergebenen Bilder/s, die auf eine Minute hochgerechneten Wiederholungen und die Zähler seit Sendestart. Überblendungen arbeiten teils mit halber Bildrate und erzeugen auch bei flüssiger Wiedergabe Wiederholungen. Die erste Messung liefert noch keine Raten. Fehlende Werte erscheinen als Strich bzw. `null`.
+
+## Adventskalender und Clip-Ton
+
+Im Themeneditor beim Ablauf-Element **Fotos** den **Clip-Ton** wählen und speichern. **Nur am aktuellen Tag** (Standard) richtet sich nach dem Tagesordner relativ zum ersten Kalendertag, unabhängig vom Aufnahmedatum. Nach dem letzten Türchen bleiben Wiederholungen stumm. **Immer** spielt auch ältere Clips mit Ton, **aus** keinen. Bei stummen Clips spielt das Radio ohne Absenkung weiter. Das separate Element **Tagesvideo** bleibt unverändert ohne Ton.

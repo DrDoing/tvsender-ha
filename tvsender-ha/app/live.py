@@ -173,6 +173,7 @@ class Live(Kanal):
         threading.Thread(target=_ffmpeg_meldungen, args=(self._prozess.stderr,), name="live-ffmpeg-log",
                          daemon=True).start()
         verbindung = None
+        self.zustand.update(gesendet=0, verspaetet=0, thema=thema.get("name"))
         self.zustand["laeuft_seit"] = datetime.now().astimezone().isoformat(timespec="seconds")
         programm = mischer.Programm(self.szene, self._liview)
         programm.ton = ton  # Clips spielen ihren Ton ueber das Radio ein
@@ -194,7 +195,7 @@ class Live(Kanal):
                     programm.von_vorn()
                 takt = programm.bild(datetime.now().astimezone(), thema, self.werte)
                 ausgabe.uebergeben(programm.voll, bewegt=takt < 1)
-                self.zustand["programm"] = dict(programm.zustand)
+                self.zustand.update(programm=dict(programm.zustand), thema=thema.get("name"))
                 # Das Senden laeuft im eigenen Faden; hier nur bis zum naechsten Bild des Programms warten
                 warten = beginn + takt - time.monotonic()
                 if warten > 0:
@@ -319,6 +320,7 @@ class _Ausgabe:
                     self._in_arbeit = None
                 bilder += 1
                 self.gesendet += 1
+                self.zustand["gesendet"] = self.gesendet
                 # Hinter der Uhr: sofort weiter (dasselbe oder ein neues Bild), sonst bis zum naechsten Takt warten
                 warten = start + bilder / FPS - time.monotonic()
                 if warten > 0:

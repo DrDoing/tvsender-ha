@@ -314,9 +314,14 @@ class Programm:
         """Das ganze Bild fuer jetzt nach self.voll schreiben; liefert, wie lange es gilt (s)."""
         ablauf = thema.get("ablauf") or []
         ueber = float(thema.get("ueberblendung_s", UEBERBLENDUNG_S) or 0)
-        schluessel = (thema.get("id"), repr(ablauf), ueber)
+        kalendertag = jetzt.date() if any(e.get("typ") in ("kalender", "fotos", "tagesvideo")
+                                         for e in ablauf) else None
+        schluessel = (thema.get("id"), repr(ablauf), ueber, kalendertag)
         self._thema_fuer_aufbau = thema
         if schluessel != self._ablauf_schluessel:  # anderes Thema oder Ablauf geaendert: neu beginnen
+            # Beim Tageswechsel auch den bereits vorbereiteten nächsten Clip stoppen.
+            if 0 <= self._i + 1 < len(self._abschnitte):
+                self._abschnitte[self._i + 1].beenden()
             self._ablauf_schluessel = schluessel
             self._abschnitte, self._i = [], -1
             self._wechseln(ablauf, ueber)
@@ -447,7 +452,8 @@ class Programm:
             (e.get("erster_tag") for e in ablauf if e.get("typ") == "kalender" and e.get("ordner") == ordner and
              e.get("erster_tag")), "12-01")
         kalender = Kalender(config.MEDIEN, ordner, config.DATEN / "kalender_tueren.json")
-        tag = kalender.tag(date.today(), erster)
+        datum = date.today()
+        tag = kalender.tag(datum, erster)
         if element["typ"] == "kalender":
             return [vollbild.KalenderAbschnitt(self, kalender, tag)]
         if element["typ"] == "tagesvideo":
@@ -457,7 +463,7 @@ class Programm:
             hintergrund = self.szene.hintergrund(self._thema_fuer_aufbau)
             ueber = float(self._thema_fuer_aufbau.get("ueberblendung_s", UEBERBLENDUNG_S) or 0)
             pause = float(element.get("pause_s", 2) or 0)
-            clip = vollbild.ClipAbschnitt(self, video, hintergrund, mit_ton=False)
+            clip = vollbild.ClipAbschnitt(self, video, hintergrund, mit_ton=False, tagesvideo=True)
             if pause <= 0:
                 return [clip]
             return [vollbild.HintergrundAbschnitt(self, hintergrund, pause + ueber), clip,
@@ -474,12 +480,15 @@ class Programm:
         pause = float(element.get("tageswechsel_s") or 0)
         ueber = float(self._thema_fuer_aufbau.get("ueberblendung_s", UEBERBLENDUNG_S) or 0)
         abschnitte = []
-        for nr, (_, dateien) in enumerate(je_tag):
+        ton = element.get("clip_ton", "heute")
+        heute = kalender.laufender_tag(datum, erster)
+        for nr, (fototag, dateien) in enumerate(je_tag):
+            mit_ton = ton == "immer" or (ton == "heute" and fototag == heute)
             if nr and pause > 0:
                 abschnitte.append(vollbild.HintergrundAbschnitt(self, hintergrund, pause + ueber))
             for datei in dateien:
                 if datei.suffix.lower() in vollbild.CLIPS:
-                    abschnitte.append(vollbild.ClipAbschnitt(self, datei, hintergrund))
+                    abschnitte.append(vollbild.ClipAbschnitt(self, datei, hintergrund, mit_ton=mit_ton))
                 else:
                     abschnitte.append(vollbild.FotoAbschnitt(self, datei, float(element.get("dauer") or 8),
                                                              hintergrund))

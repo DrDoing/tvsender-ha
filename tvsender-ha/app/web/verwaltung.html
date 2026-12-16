@@ -41,6 +41,13 @@
 <body>
 <h1>TV-Sender</h1>
 <section><h2>Stand</h2><table id="stand"></table></section>
+<section><h2>Leistungsdiagnose</h2>
+  <div id="messung"></div>
+  <p class="leise">Alle 10 Sekunden während Live- und Themensendungen. 100 % CPU entspricht einem Kern.
+    FFmpeg ist in der App-Last enthalten. GPU und Steckdose betreffen den ganzen Rechner.
+    Ein Strich bedeutet, dass kein Messwert vorliegt.</p>
+  <button id="export">Messverlauf herunterladen (JSON)</button> <span id="exportinfo" class="leise"></span>
+</section>
 <section><h2>Themen</h2>
   <div id="themen"></div>
   <p><input id="neuname" placeholder="Name des neuen Themas"> <button id="neu">Neues Thema</button> <span id="tfehler" class="fehler"></span></p>
@@ -97,12 +104,43 @@ function speicherZeilen(sp) {
   return html;
 }
 
+function leistung(s) {
+  const m = s.leistung;
+  const wert = (x, einheit) => x == null ? "–" : x.toLocaleString("de-DE") + " " + einheit;
+  const sensor = s.leistung_sensor ? esc(s.leistung_sensor) : "In der App-Konfiguration leistung_sensor eintragen";
+  $("export").disabled = !m;
+  if (!m) return `Noch keine Sendung gemessen.<br>Steckdose · ${sensor}`;
+  return "<table>" + zeile("Letzte Messung", new Date(m.zeit).toLocaleString("de-DE")) +
+    zeile("Steckdose", wert(m.watt, "W") + ' · <span class="leise">' + sensor + "</span>") +
+    zeile("CPU", `App ${wert(m.cpu, "%")} · davon FFmpeg ca. ${wert(m.ffmpeg, "%")}`) +
+    zeile("GPU / RAM", `${wert(m.gpu, "%")} · App ${wert(m.ram_mb, "MB")}`) +
+    m.kanaele.map(k => zeile("Kanal " + k.nr, esc(k.thema) + " · " + esc(k.inhalt) +
+      (k.blende ? " (Überblendung)" : "") + "<br>Ausgabe an FFmpeg " + wert(k.fps, "fps") +
+      " · Wiederholungen " + wert(k.wiederholt_min, "/min") + " · " + k.wiederholt +
+      " seit Sendestart · Videostocker " + k.stocker)).join("") + "</table>";
+}
+
+$("export").onclick = async () => {
+  try {
+    const antwort = await fetch("verwaltung/leistung");
+    if (!antwort.ok) throw new Error("Abruf fehlgeschlagen");
+    const daten = await antwort.json();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(daten)], {type: "application/json"}));
+    a.download = "tvsender-leistung.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    $("exportinfo").textContent = daten.length + " Messpunkte";
+  } catch (e) { $("exportinfo").textContent = e.message; }
+};
+
 async function stand() {
   const s = await (await fetch("verwaltung/status")).json();
+  $("messung").innerHTML = leistung(s);
   const werte = l => (l || []).map(w => esc(w[0]) + " (" + esc(w[1]) + ")").join("<br>") || "–";
   $("stand").innerHTML = zeile("Version", esc(s.version)) + zeile("Grafikeinheit", janein(s.grafikeinheit)) +
     zeile("Live", s.live.aktiv ? "läuft seit " + esc(s.live.laeuft_seit) + ", " + esc(s.live.kodierung) : "aus (startet beim Abruf)") +
-    zeile("Wiederholte Bilder", esc(s.live.verspaetet) + ' <span class="leise">(bei Video/Überblendung, sollte 0 bleiben)</span>') +
+    zeile("Wiederholungen Live", esc(s.live.verspaetet) + ' <span class="leise">(im aktuellen oder letzten Lauf, bei Bewegung inkl. Überblendungen)</span>') +
     (s.live.programm ? zeile("Ablauf", `${esc(s.live.programm.nr)}/${esc(s.live.programm.von)} ${esc(s.live.programm.abschnitt)}` +
       (s.live.programm.blende ? " (Überblendung)" : "") +
       (s.live.programm.video_stockt ? ` <span class="nein">Video stockte ${esc(s.live.programm.video_stockt)}×</span>` : "")) : "") +
@@ -202,6 +240,7 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     `<span class="tvp">Vollbild davor/danach <input class="tpause" type="number" min="0" max="30" step="0.5" style="width:4em" value="${Number(e.pause_s ?? 2)}"> s</span>` +
     `<span class="kaltag">erster Tag <input class="erster" size="5" placeholder="12-01" value="${esc(e.erster_tag || "12-01")}"></span>` +
     `<span class="fot"><select class="tage">${optionen({heute: "von heute", bisher: "alle bis heute"}, e.tage || "heute")}</select> ` +
+    `<label>Clip-Ton <select class="clipton">${optionen({heute: "nur am aktuellen Tag", immer: "immer", aus: "aus"}, e.clip_ton || "heute")}</select></label> ` +
     `je Foto <input class="fdauer" type="number" min="1" max="600" style="width:4em" value="${Number(e.dauer || 8)}"> s ` +
     `<span class="wechsel">Pause beim Tageswechsel <input class="fpause" type="number" min="0" max="30" step="0.5" style="width:4em" value="${Number(e.tageswechsel_s || 0)}"> s</span></span></span>` +
     '<button data-z="hoch" title="nach oben">↑</button><button data-z="runter" title="nach unten">↓</button>' +
@@ -230,6 +269,7 @@ function ablaufLesen() {
     if (typ === "kalender") return {typ, ordner, erster_tag: z.querySelector(".erster").value.trim()};
     if (typ === "tagesvideo") return {typ, ordner, pause_s: Number(z.querySelector(".tpause").value)};
     if (typ === "fotos") return {typ, ordner, tage: z.querySelector(".tage").value,
+                                 clip_ton: z.querySelector(".clipton").value,
                                  dauer: Number(z.querySelector(".fdauer").value),
                                  tageswechsel_s: Number(z.querySelector(".fpause").value)};
     if (typ !== "video") return {typ, dauer: Number(z.querySelector(".dauer").value)};
