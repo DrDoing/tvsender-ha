@@ -161,3 +161,16 @@ Im Themeneditor unter **Bildaufteilung** den oberen und unteren Rand getrennt in
 Im oberen Rand steht mittig die Zeit der Kamerabilddatei (lokale Änderungszeit) oder die Serie mit Datum aus dem Videonamen. Bei 0 px oben oder deaktivierter Anzeige von Uhr und Werten ist auch die Aufnahmeinfo ausgeblendet.
 
 Bei 30-fps-Quellen ergibt **83⅓ %** ein Quellbild je Ausgabebild bei 25 fps. Diese Vorgabe greift auch bei alten Videoelementen ohne gespeichertes Tempo. Bereits gewählte Tempostufen bleiben erhalten. Die Zielbitrate beträgt 22 Mbit/s, die Spitze 25 Mbit/s. Die Quellauflösung begrenzt die erreichbare Detailzeichnung.
+
+## Kamerazoom und Wolkenstreifen ab 0.15.0
+
+Im Themeneditor das Element **Kamerabild → Ausschnitt** öffnen. Den Rahmen in der Mitte verschieben und an einer der vier Ecken vergrößern oder verkleinern. **Proportional** folgt dem Seitenverhältnis der Bildmitte. Der Zoomregler verändert die Breite in Schritten von einem Quellpixel, bis maximal 4× Vergrößerung. **Nativ** setzt das Format auf proportional und die Breite auf 3840 Quellpixel zurück. Die Randhöhen des Themas ändern sich dabei nicht.
+
+Mit **Frei** lassen sich Breite und Höhe unabhängig ändern. **Wolkenstreifen** setzt den Ausschnitt auf das obere Drittel der gesamten Quelle. Bei 7680 × 2160 sind das 7680 × 720 Pixel. Die Darstellung lässt sich in **Vorschau der Bildmitte** prüfen.
+
+- **Nach unten ausblenden** blendet das untere Stück des Bildes weich ins Schwarz aus.
+- **Spiegelung mit Verlauf** ergänzt den Platz unter dem Bild durch eine nach unten dunkler werdende Spiegelung.
+- **Schwarzer Rand** lässt den übrigen Bereich schwarz. Zu schmale Ausschnitte werden seitlich zentriert.
+- **Auf Bildmitte dehnen** füllt die Fläche unabhängig vom Seitenverhältnis und kann das Motiv verzerren.
+
+Die ersten drei Varianten erhalten die Proportionen des Motivs. Der Schwenkweg wird in Quellpixeln angegeben. Bei voller Breite bleibt kein seitlicher Spielraum. Wird der Rahmen schmaler, ist der gespeicherte Schwenk wieder möglich. **Schwenk testen** bewegt die Vorschau. **Speichern** übernimmt die Einstellungen pro Kameraelement.

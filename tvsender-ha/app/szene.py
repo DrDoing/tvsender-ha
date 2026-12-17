@@ -148,17 +148,12 @@ class Szene:
         mitte = None
         element = (thema.get("ablauf") or [{"typ": "kamera"}])[0]
         if art == "kamera" and element["typ"] == "kamera" and element.get("ansicht") != "panorama":
-            from .kamera import bahn
+            from .kamera import vorschau
             pfad, stand = self.kameradatei()
             if stand is not None:
                 try:
                     with Image.open(pfad) as quelle:
-                        daten = bahn(quelle.size, element, self.mh)
-                        if daten:
-                            x, y, weg = daten
-                            if element.get("richtung") == "links":
-                                x += weg
-                            mitte = quelle.crop((x, y, x + BREITE, y + self.mh))
+                        mitte = vorschau(quelle, element, self.mh)
                 except OSError:
                     pass
         if mitte is None:

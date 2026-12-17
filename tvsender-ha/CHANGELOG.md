@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0 – Kamerazoom und Wolkenstreifen
+
+- Im Kameraelement die vier Ecken des Rahmens ziehen oder den Zoomregler nutzen. „Nativ“ stellt die Originalgröße der Bildmitte wieder her. Vorhandene Kameraelemente behalten ihre bisherige Größe.
+- „Frei“ erlaubt voneinander unabhängige Breite und Höhe. „Wolkenstreifen“ wählt das obere Drittel des Panoramas mit auslaufender Spiegelung. Als Alternative stehen Ausblenden, schwarzer Rand und Dehnen zur Verfügung.
+- Die Vorschau der Bildmitte zeigt den Effekt und die Schwenkbewegung. Die tatsächliche Strecke wird auf die verfügbare Breite begrenzt.
+
 ## 0.14.0 – Bildaufteilung, Aufnahmeinfo und Wiedergabe
 
 - Höhe der oberen und unteren Leiste pro Thema in geraden Pixeln wählen. Die Mitte, der Kamerarahmen und der Videobeschnitt passen sich an. Voreinstellung 300 / 1560 / 300 Pixel.

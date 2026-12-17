@@ -78,7 +78,7 @@ def alle_zustaende() -> list[dict]:
 
 
 def entitaet(name: str) -> str:
-    """'gw1100a_temperature' -> 'sensor.gw1100a_temperature'; liview hatte manche ohne Domaene gespeichert."""
+    """'temperatur' -> 'sensor.temperatur'; liview hatte manche ohne Domaene gespeichert."""
     return name if "." in name else f"sensor.{name}"
 
 

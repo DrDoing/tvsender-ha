@@ -19,8 +19,8 @@ class LayoutTest(unittest.TestCase):
         self.s = szene.Szene(self.root)
         self.p = mischer.Programm(self.s, self.root)
         self.addCleanup(self.p.beenden)
-        self.jetzt = datetime(2026, 4, 11, 13, 49, 22)
-        self.v = quelle.Video(Path("2026-04-11_tal-west.mp4"), "tal-west", self.jetzt, 31, "3840x2160p30")
+        self.jetzt = datetime(2000, 1, 2, 12, 34, 56)
+        self.v = quelle.Video(Path("2000-01-02_demo-test.mp4"), "demo-test", self.jetzt, 31, "3840x2160p30")
 
     def test_speichern(self):
         t = themen.Themen(self.root, self.root)
@@ -49,10 +49,10 @@ class LayoutTest(unittest.TestCase):
                     self.assertTrue(np.all(ebene[a:b] != 210))
 
     def test_dateiinfo(self):
-        self.assertEqual(self.s.kamerainfo(self.jetzt.timestamp()), "Kamerabild von 13:49:22")
+        self.assertEqual(self.s.kamerainfo(self.jetzt.timestamp()), "Kamerabild von 12:34:56")
         self.s.layout(200, 160)
         v = mischer.VideoAbschnitt(self.p, self.v, oben=180, tempo=83, hoehe=1800)
-        self.assertEqual(v.info, "Tal-West 11.04.2026")
+        self.assertEqual(v.info, "Demo-Test 02.01.2000")
         for hw in [True, False]:
             cmd = v._befehl(hw)
             self.assertIn("crop=3840:1800:0:180", cmd[cmd.index("-vf")+1])
@@ -84,4 +84,4 @@ class LayoutTest(unittest.TestCase):
                 self.p.bild(self.jetzt, thema, Mock())
                 self.assertEqual(self.p._y[200, 1920], 86)
                 self.assertEqual(self.p._uv[999, 1920], 86)
-                self.assertEqual(self.s._cache["balken"][0][-1], "Tal-West 11.04.2026")
+                self.assertEqual(self.s._cache["balken"][0][-1], "Demo-Test 02.01.2000")

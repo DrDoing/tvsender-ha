@@ -346,14 +346,22 @@ def _ablauf(liste, beschnitt=600) -> list:
                 ansicht = e.get("ansicht", "nativ")
                 richtung = e.get("richtung", "wechselnd")
                 bewegung = e.get("bewegung", "sanft")
-                x, y = int(e.get("x", 50)), int(e.get("y", 50))
+                x, y = float(e.get("x", 50)), float(e.get("y", 50))
+                form = e.get("form", "proportional")
+                effekt = e.get("effekt", "ausblenden")
+                breite = int(e.get("breite", 3840))
+                hoehe = int(e.get("hoehe", 1560))
+                if (form not in ("proportional", "frei") or effekt not in ("ausblenden", "spiegel", "schwarz", "dehnen")
+                        or not 960 <= breite <= 65536 or not 4 <= hoehe <= 65536):
+                    raise ThemenFehler(f"Ablauf, Element {nr}: Ungültige Ausschnittgröße oder Darstellung")
                 weg = int(e.get("weg", 400))
                 if (ansicht not in ("nativ", "panorama") or richtung not in ("aus", "links", "rechts", "wechselnd")
                         or bewegung not in ("sanft", "linear") or not 0 <= x <= 100 or not 0 <= y <= 100
                         or not 100 <= weg <= 3840 or weg % 2):
                     raise ThemenFehler(f"Ablauf, Element {nr}: Ungültiger Kameraausschnitt oder Schwenk")
                 ablauf.append(dict(typ="kamera", dauer=max(0, min(3600, int(e.get("dauer") or 0))),
-                                   ansicht=ansicht, richtung=richtung, bewegung=bewegung, x=x, y=y, weg=weg))
+                                   ansicht=ansicht, richtung=richtung, bewegung=bewegung, x=x, y=y, weg=weg,
+                                   form=form, effekt=effekt, breite=breite, hoehe=hoehe))
                 continue
             if e["typ"] == "vollbild":
                 ablauf.append({"typ": e["typ"], "dauer": max(0, min(3600, int(e.get("dauer") or 0)))})
