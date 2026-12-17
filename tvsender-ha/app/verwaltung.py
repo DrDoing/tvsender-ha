@@ -1,5 +1,6 @@
 """Daten fuer die Verwaltungsseite (HA-Ingress): Stand, Themen, Grafikeinheit, Protokoll."""
 
+import base64
 import io
 import json
 import logging
@@ -127,6 +128,23 @@ class Verwaltung:
                    "favicon": s.get("favicon", ""), "uuid": s.get("stationuuid", "")}
                   for s in liste if (s.get("url_resolved") or s.get("url", "")).startswith(("http://", "https://"))]
         return {"sender": sender, "hinweis": "" if sender else "Nichts gefunden"}
+
+    def panorama(self):
+        """Kleine Vorschau mit den Abmessungen der Originaldatei für den Ausschnitt."""
+        with self._szene_sperre:
+            pfad, stand = Szene(self.liview).kameradatei()
+            if stand is None:
+                return {"fehler": "Noch kein Kamerabild vorhanden."}
+            try:
+                with Image.open(pfad) as quelle_:
+                    w, h = quelle_.size
+                    quelle_.thumbnail((1536, 864))
+                    puffer = io.BytesIO()
+                    quelle_.convert("RGB").save(puffer, "JPEG", quality=87)
+                return {"w": w, "h": h, "zeit": datetime.fromtimestamp(stand).strftime("%d.%m. %H:%M"),
+                        "jpeg": base64.b64encode(puffer.getvalue()).decode("ascii")}
+            except OSError:
+                return {"fehler": "Kamerabild nicht lesbar."}
 
     def vorschau(self, tid: str) -> bytes:
         """Das Live-Bild dieses Themas mit aktuellen Werten, verkleinert, als JPEG."""

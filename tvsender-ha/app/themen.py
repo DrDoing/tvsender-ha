@@ -333,7 +333,20 @@ def _ablauf(liste) -> list:
         if not isinstance(e, dict) or e.get("typ") not in TYPEN:
             raise ThemenFehler(f"Ablauf, Element {nr}: Typ {', '.join(TYPEN)} erwartet")
         try:
-            if e["typ"] in ("vollbild", "kamera"):
+            if e["typ"] == "kamera":
+                ansicht = e.get("ansicht", "nativ")
+                richtung = e.get("richtung", "wechselnd")
+                bewegung = e.get("bewegung", "sanft")
+                x, y = int(e.get("x", 50)), int(e.get("y", 50))
+                weg = int(e.get("weg", 400))
+                if (ansicht not in ("nativ", "panorama") or richtung not in ("aus", "links", "rechts", "wechselnd")
+                        or bewegung not in ("sanft", "linear") or not 0 <= x <= 100 or not 0 <= y <= 100
+                        or not 100 <= weg <= 3840 or weg % 2):
+                    raise ThemenFehler(f"Ablauf, Element {nr}: Ungültiger Kameraausschnitt oder Schwenk")
+                ablauf.append(dict(typ="kamera", dauer=max(0, min(3600, int(e.get("dauer") or 0))),
+                                   ansicht=ansicht, richtung=richtung, bewegung=bewegung, x=x, y=y, weg=weg))
+                continue
+            if e["typ"] == "vollbild":
                 ablauf.append({"typ": e["typ"], "dauer": max(0, min(3600, int(e.get("dauer") or 0)))})
                 continue
             if e["typ"] in ("kalender", "fotos", "tagesvideo"):
@@ -345,7 +358,15 @@ def _ablauf(liste) -> list:
                 raise ThemenFehler(f"Ablauf, Element {nr}: unbekannte Serie {serie!r}")
             if auswahl not in AUSWAHL:
                 raise ThemenFehler(f"Ablauf, Element {nr}: Auswahl {', '.join(AUSWAHL)}")
+            ansicht = e.get("ansicht", "nativ")
+            oben = int(e.get("schnitt_oben", 300))
+            tempo = int(e.get("tempo", 75))
+            if ansicht not in ("nativ", "ganz") or not 0 <= oben <= 600 or oben % 2:
+                raise ThemenFehler(f"Ablauf, Element {nr}: Ungültiger Videoausschnitt")
+            if tempo not in (50, 75, 100):
+                raise ThemenFehler(f"Ablauf, Element {nr}: Ungültiges Videotempo")
             ablauf.append({"typ": "video", "serie": serie, "auswahl": auswahl,
+                           "ansicht": ansicht, "schnitt_oben": oben, "tempo": tempo,
                            "anzahl": max(1, min(20, int(e.get("anzahl") or 1))),
                            "sterne": max(1, min(5, int(e.get("sterne") or 1)))})
         except ThemenFehler:

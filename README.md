@@ -145,3 +145,11 @@ Optional in der App-Konfiguration bei `leistung_sensor` die Entitäts-ID einer S
 ## Adventskalender und Clip-Ton
 
 Im Themeneditor beim Ablauf-Element **Fotos** den **Clip-Ton** wählen und speichern. **Nur am aktuellen Tag** (Standard) richtet sich nach dem Tagesordner relativ zum ersten Kalendertag, unabhängig vom Aufnahmedatum. Nach dem letzten Türchen bleiben Wiederholungen stumm. **Immer** spielt auch ältere Clips mit Ton, **aus** keinen. Bei stummen Clips spielt das Radio ohne Absenkung weiter. Das separate Element **Tagesvideo** bleibt unverändert ohne Ton.
+
+## Kamera und Zeitraffer im Themeneditor ab 0.13.0
+
+Unter **Themen → Bearbeiten → Ablauf** ein **Kamerabild** wählen oder über **+ Element** hinzufügen. Ohne Ablauf läuft die native Kamera automatisch. In der nativen Ansicht zeigt der weiße Rahmen die Mitte des Schwenks, die gestrichelte Umrandung den gesamten Weg. Den Rahmen mit Maus oder Finger ziehen oder die Position an den Reglern einstellen. **Foto aktualisieren** holt das aktuelle Panorama. **Schwenk testen** bewegt den Rahmen über dem Foto. Erst **Speichern** übernimmt die Auswahl.
+
+- **Nativ** zeigt zwischen den Balken 3840 × 1560 Originalpixel. Pro neuem JPEG wird der benötigte Streifen im Hintergrund vorbereitet. Die Uhrzeit des Kamerafotos ist nur unter **Gesamtpanorama** eingeblendet. Diese Ansicht ist auch der Rückfall für zu kleine Bilder.
+- **Schwenk** erlaubt aus, links, rechts oder wechselnde Richtung. Die Strecke reicht von 100 bis 3840 Pixeln, begrenzt durch die Bildbreite. Die Position verschiebt den gesamten Weg. Bei 3840 Pixeln Weg auf einem 7680 Pixel breiten Bild ist der horizontale Spielraum ausgeschöpft. Die Bewegung kann sanft oder gleichmäßig verlaufen. Bei Dauer 0 pendelt der Ausschnitt alle 30 Sekunden zurück. Der Standard für bisherige Kameraelemente ist nativ, mittig, 400 Pixel, sanft und wechselnd.
+- **Videos** haben eigene Regler für den vertikalen Beschnitt der 4K-Quelle und das Tempo. Standard sind 300 Pixel Beschnitt oben und unten sowie 75 % Geschwindigkeit. Für die frühere Darstellung **Ganzes Bild mit Rand** und **100 %** wählen.

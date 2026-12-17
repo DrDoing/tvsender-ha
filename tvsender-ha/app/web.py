@@ -137,6 +137,10 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                     return self._json({"fehler": str(fehler)}, 400)
             if pfad == "/":
                 return self._datei(WEB_DIR / "verwaltung.html", "text/html; charset=utf-8")
+            if pfad == VERWALTUNG + "kamera.js":
+                return self._datei(WEB_DIR / "kamera.js", "text/javascript; charset=utf-8")
+            if pfad == VERWALTUNG + "panorama":
+                return self._json(verwaltung.panorama())
             if pfad == VERWALTUNG + "status":
                 return self._json(verwaltung.status())
             if pfad == VERWALTUNG + "leistung":
@@ -182,7 +186,11 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                     return self._json(verwaltung.serien())
                 treffer = THEMA.match(pfad)
                 if treffer and treffer.group(2) == "vorschau.jpg":
-                    return self._antwort(verwaltung.vorschau(treffer.group(1)), "image/jpeg")
+                    vorschau = verwaltung.vorschau(treffer.group(1))
+                    try:
+                        return self._antwort(vorschau, "image/jpeg")
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                        return  # Editor während der Vorschau neu geladen oder geschlossen
                 return self.send_error(405 if treffer else 404)
             if pfad == VERWALTUNG + "themen/neu":
                 daten = _json_lesen(koerper)

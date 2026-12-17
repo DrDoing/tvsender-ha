@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 – Native Kamera, Schwenk, Videoausschnitt und Tempo
+
+- Das Kamerabild nutzt standardmäßig einen nativen Ausschnitt von 3840 × 1560. Im Themeneditor den Rahmen auf dem aktuellen Panorama verschieben und die Bewegung mit „Schwenk testen“ prüfen. Alternativ bleibt „Gesamtpanorama“ mit Aufnahmezeit verfügbar.
+- Standard für Kameraelemente und leere Abläufe ist ein sanfter Schwenk über 400 Pixel mit wechselnder Richtung. Bei Dauer 0 dauert eine Strecke 30 Sekunden, danach kehrt der Schwenk um. Kleinere Quellen als das Mittelfeld verwenden die bisherige Panoramaansicht.
+- Im Themeneditor unter **Videos** füllt die Ansicht **4K · volle Breite** das Mittelfeld mit 3840 × 1560 Pixeln. Der Regler verschiebt den Ausschnitt senkrecht. **Ganzes Bild mit Rand** zeigt wie bisher Serie und Datum im Seitenrand.
+- Zeitraffer im Themenablauf lassen sich mit 50, 75 oder 100 % abspielen. Ohne gespeicherte Auswahl gelten auch für bestehende Abläufe volle Breite, mittiger Ausschnitt und 75 %. Kalenderclips, Tagesvideos, Radio und separate Zeitrafferkanäle bleiben unverändert.
+
 ## 0.12.0 – Weniger Speicherkopien beim Senden
 
 - Live und Themen schreiben direkt in einen freien der drei Ausgabepuffer. Das spart eine vollständige 4K-Kopie pro neu zusammengesetztem Bild. Jeder Puffer merkt sich seine eigenen Balken.

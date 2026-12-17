@@ -36,6 +36,17 @@
   .sender img { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; background: #fff1; }
   .sender span { flex: 1 1 200px; }
   #lautstaerke { width: min(100%, 300px); vertical-align: middle; }
+  .kameraeditor { flex: 1 1 100%; max-width: 1000px; min-width: 0; padding: 8px 0; }
+  .kamoptionen { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .kamoptionen input { vertical-align: middle; }
+  .kamfoto { position: relative; overflow: hidden; border-radius: 6px; touch-action: none; user-select: none; margin: 10px 0; cursor: crosshair; }
+  .kamfoto img { display: block; width: 100%; pointer-events: none; }
+  .kamfahrt, .kamrahmen { position: absolute; box-sizing: border-box; }
+  .kamfahrt { border: 2px dashed #ffd482; }
+  .kamrahmen { border: 2px solid #fff; cursor: grab; box-shadow: 0 0 0 1500px #0007; }
+  .kamrahmen:active { cursor: grabbing; }
+  .kamrahmen:after { content: "+"; position: absolute; inset: 0; display: grid; place-items: center; color: white; font-size: 24px; text-shadow: 0 0 3px black; }
+  .kaminfo { margin: 6px 0; color: var(--leise); }
 </style>
 </head>
 <body>
@@ -61,7 +72,7 @@
     <p><label><input type="checkbox" id="balken"> Uhr und Werte oben und unten</label>
       <label><input type="checkbox" id="eigenerkanal"> als eigener Kanal</label>
       <span class="leise">(eigener Kanal: läuft unabhängig von Live, z. B. ein Adventskalender)</span></p>
-    <h3>Ablauf <span class="leise">(läuft in Schleife; leer = nur Kamerabild)</span></h3>
+    <h3>Ablauf <span class="leise">(läuft in Schleife; leer = native Kamera automatisch, für Einstellungen „+ Element“ wählen)</span></h3>
     <div class="zeilen" id="ablauf"></div>
     <p><button id="ablaufplus">+ Element</button> Überblendung <input type="number" id="ueberblendung" min="0" max="10" step="0.5" style="width:5em"> s</p>
     <h3>Radio</h3>
@@ -84,6 +95,7 @@
   <p><button id="pruefen">Diagnose starten</button> <span id="dhinweis" style="color:var(--leise)">dauert etwa eine Minute</span></p>
   <table id="diagnose"></table></section>
 <section><h2>Protokoll</h2><pre id="protokoll"></pre></section>
+<script src="verwaltung/kamera.js"></script>
 <script>
 // Relative Adressen: die Seite laeuft hinter dem Ingress-Pfad von Home Assistant.
 const $ = id => document.getElementById(id);
@@ -235,7 +247,11 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     `<span class="vid"><select class="serie">${optionen(serienWahl, e.serie || "alle")}</select> ` +
     `<select class="auswahl">${optionen(AUSWAHL, e.auswahl || "neueste")}</select> ` +
     `<span class="sterne">ab <input class="nsterne" type="number" min="1" max="5" style="width:3.5em" value="${Number(e.sterne || 4)}"> ★</span> ` +
-    `Anzahl <input class="anzahl" type="number" min="1" max="20" style="width:4em" value="${Number(e.anzahl || 1)}"></span>` +
+    `Anzahl <input class="anzahl" type="number" min="1" max="20" style="width:4em" value="${Number(e.anzahl || 1)}"> ` +
+    `<label>Ansicht <select class="ansicht">${optionen({nativ: "4K · volle Breite", ganz: "Ganzes Bild mit Rand"}, e.ansicht || "nativ")}</select></label> ` +
+    `<label>Tempo <select class="tempo">${optionen({"100": "100 %", "75": "75 %", "50": "50 %"}, String(e.tempo ?? 75))}</select></label> ` +
+    `<span class="ausschnitt"><label>Ausschnitt oben <input class="schnitt" type="range" min="0" max="600" step="2" value="${Number(e.schnitt_oben ?? 300)}"> unten</label> ` +
+    `<output class="schnitttext"></output></span></span>` +
     `<span class="kal">/media/<input class="ordner" size="16" placeholder="adventskalender" value="${esc(e.ordner || "")}"> ` +
     `<span class="tvp">Vollbild davor/danach <input class="tpause" type="number" min="0" max="30" step="0.5" style="width:4em" value="${Number(e.pause_s ?? 2)}"> s</span>` +
     `<span class="kaltag">erster Tag <input class="erster" size="5" placeholder="12-01" value="${esc(e.erster_tag || "12-01")}"></span>` +
@@ -245,10 +261,15 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     `<span class="wechsel">Pause beim Tageswechsel <input class="fpause" type="number" min="0" max="30" step="0.5" style="width:4em" value="${Number(e.tageswechsel_s || 0)}"> s</span></span></span>` +
     '<button data-z="hoch" title="nach oben">↑</button><button data-z="runter" title="nach unten">↓</button>' +
     '<button data-z="weg" title="entfernen">✕</button>';
+  const kamera = kameraEditor(z, e);
   const zeigen = () => {
     const typ = z.querySelector(".typ").value, video = typ === "video";
+    kamera.zeigen(typ === "kamera");
     z.querySelector(".stand").hidden = typ !== "vollbild" && typ !== "kamera";
     z.querySelector(".vid").hidden = !video;
+    z.querySelector(".ausschnitt").hidden = z.querySelector(".ansicht").value !== "nativ";
+    const oben = Number(z.querySelector(".schnitt").value);
+    z.querySelector(".schnitttext").textContent = `Beschnitt oben ${oben} px · unten ${600 - oben} px`;
     z.querySelector(".kal").hidden = typ !== "kalender" && typ !== "fotos" && typ !== "tagesvideo";
     z.querySelector(".tvp").hidden = typ !== "tagesvideo";
     z.querySelector(".kaltag").hidden = typ !== "kalender";
@@ -257,6 +278,8 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     z.querySelector(".sterne").hidden = z.querySelector(".auswahl").value !== "sterne";
   };
   z.querySelector(".typ").onchange = zeigen;
+  z.querySelector(".ansicht").onchange = zeigen;
+  z.querySelector(".schnitt").oninput = zeigen;
   z.querySelector(".auswahl").onchange = zeigen;
   z.querySelector(".tage").onchange = zeigen;
   zeigen();
@@ -272,8 +295,11 @@ function ablaufLesen() {
                                  clip_ton: z.querySelector(".clipton").value,
                                  dauer: Number(z.querySelector(".fdauer").value),
                                  tageswechsel_s: Number(z.querySelector(".fpause").value)};
+    if (typ === "kamera") return {typ, dauer: Number(z.querySelector(".dauer").value), ...z.kameraLesen()};
     if (typ !== "video") return {typ, dauer: Number(z.querySelector(".dauer").value)};
     return {typ, serie: z.querySelector(".serie").value, auswahl: z.querySelector(".auswahl").value,
+            ansicht: z.querySelector(".ansicht").value, schnitt_oben: Number(z.querySelector(".schnitt").value),
+            tempo: Number(z.querySelector(".tempo").value),
             anzahl: Number(z.querySelector(".anzahl").value), sterne: Number(z.querySelector(".nsterne").value)};
   });
 }
@@ -438,6 +464,7 @@ function oeffnen(id) {
     $(seite).innerHTML = "";
     (t[seite] || []).forEach(w => wertZeile(seite, w));
   }
+  panoramaAbruf = null;
   $("ablauf").innerHTML = "";
   (t.ablauf || []).forEach(e => ablaufZeile(e));
   $("ueberblendung").value = t.ueberblendung_s ?? 2;

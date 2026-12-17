@@ -138,7 +138,24 @@ class Szene:
         """Ganzes Bild (fuer die Vorschau der Verwaltung)."""
         bild = Image.new("RGB", GROESSE)
         _, balken = self.balken(jetzt, thema, werte)
-        _, mitte = self.mitte(thema, art)
+        mitte = None
+        element = (thema.get("ablauf") or [{"typ": "kamera"}])[0]
+        if art == "kamera" and element["typ"] == "kamera" and element.get("ansicht") != "panorama":
+            from .kamera import bahn
+            pfad, stand = self.kameradatei()
+            if stand is not None:
+                try:
+                    with Image.open(pfad) as quelle:
+                        daten = bahn(quelle.size, element)
+                        if daten:
+                            x, y, weg = daten
+                            if element.get("richtung") == "links":
+                                x += weg
+                            mitte = quelle.crop((x, y, x + BREITE, y + MITTE[1] - MITTE[0]))
+                except OSError:
+                    pass
+        if mitte is None:
+            _, mitte = self.mitte(thema, art)
         bild.paste(balken.crop((0, 0, BREITE, BALKEN)), (0, 0))
         bild.paste(mitte, (0, MITTE[0]))
         bild.paste(balken.crop((0, BALKEN, BREITE, 2 * BALKEN)), (0, MITTE[1]))
@@ -173,9 +190,12 @@ class Szene:
             bild = Image.linear_gradient("L").resize(GROESSE).point(lambda v: 18 + v // 10).convert("RGB")
         self._hintergrund = bild
 
+    def kameradatei(self):
+        return max(((p, _mtime(p)) for p in self.kamera_pfade), key=lambda e: e[1] or 0.0)
+
     def _kamera_laden(self) -> None:
         # Das neuere der beiden Bilder; ohne latest-any.jpg (liview-ha alt) bleibt es beim Farbbild.
-        pfad, stand = max(((p, _mtime(p)) for p in self.kamera_pfade), key=lambda e: e[1] or 0.0)
+        pfad, stand = self.kameradatei()
         if stand == self._kamera_schluessel:
             return
         self._kamera_schluessel = stand

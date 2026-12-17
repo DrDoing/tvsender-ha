@@ -4,7 +4,7 @@ Ein Thema kann einen Ablauf haben, der in Schleife laeuft:
   {"typ": "vollbild", "dauer": s}   nur der Hintergrund, auch in den Balken
   {"typ": "kamera", "dauer": s}     Kamerabild von liview im Mittelfeld
   {"typ": "video", "serie": "alle" | <Serie>, "auswahl": neueste|heute|gestern|favoriten|sterne|zufall,
-   "anzahl": n, "sterne": n}         Videos von liview, ganz (2772x1560) mit dem Hintergrund links und rechts
+   "anzahl": n, "sterne": n}         Videos von liview, nativ 3840x1560 oder ganz 2772x1560 mit Rand
   {"typ": "kalender", "ordner": <unter /media>, "erster_tag": "12-01"}
                                     Bilderkalender: Tuerchen des Tages oeffnen (vollbild.py, kalender.py)
   {"typ": "fotos", "ordner": ..., "tage": "heute" | "bisher", "dauer": s, "tageswechsel_s": s}
@@ -13,7 +13,7 @@ Ein Thema kann einen Ablauf haben, der in Schleife laeuft:
   {"typ": "tagesvideo", "ordner": ..., "pause_s": s}
                                     das Video des Tages ("tagesvideo*" im Tagesordner) ohne Ton, das Radio
                                     laeuft weiter; davor und danach kurz der Hintergrund; ohne Video nichts
-Ohne Ablauf zeigt der Kanal dauerhaft das Kamerabild. Zwischen zwei Abschnitten wird ueberblendet
+Ohne Ablauf zeigt der Kanal dauerhaft die native Kamera (kamera.py). Zwischen zwei Abschnitten wird ueberblendet
 (Mittelfeld, und die Balken, wenn ein Vollbild beteiligt ist), Vorgabe 2 s.
 
 Mit "balken": false im Thema zeigen auch Kamerabild und Videos oben und unten nur den Hintergrund.
@@ -135,9 +135,11 @@ class VideoAbschnitt:
     vollflaeche = False
     balken_t = 1.0
 
-    def __init__(self, programm, video: quelle.Video):
+    def __init__(self, programm, video: quelle.Video, *, oben: int | None = None, tempo: int = 100):
         self.programm, self.video = programm, video
-        self.breite, self.hoehe = VW, MH  # Groesse der dekodierten Bilder
+        self.oben, self.tempo = oben, tempo  # None = bisherige Ansicht mit Seitenrändern
+        self.breite, self.hoehe = (BREITE if oben is not None else VW), MH
+        self._angezeigt = None
         self.name = f"Video {video.pfad.stem}"
         self._prozess: subprocess.Popen | None = None
         self._bilder: queue.Queue = queue.Queue(VIDEO_PUFFER)
@@ -155,6 +157,21 @@ class VideoAbschnitt:
         return self._ende.is_set() and self._bilder.empty()
 
     def mitte(self, thema: dict, schritte: int = 1) -> np.ndarray:
+        if self.oben is not None:
+            roh = self._rohdaten(schritte)
+            if roh is not None:
+                # Direkt als Mittelfeld nutzen. Erst beim nächsten Bild darf der
+                # Dekoder den bisherigen Puffer für neue Bilddaten verwenden.
+                if self._angezeigt is not None:
+                    self._frei.put(self._angezeigt)
+                self._angezeigt = roh
+                self._gezeigt += 1
+                return np.frombuffer(roh, np.uint8)
+            if self._angezeigt is not None:
+                if not self._ende.is_set():
+                    self.programm.zustand["video_stockt"] += 1
+                return np.frombuffer(self._angezeigt, np.uint8)
+            return self.programm.nv12_aus(self.programm.szene.mitte(thema, "hintergrund"))
         if self._basis is None:  # Hintergrund-Mittelfeld mit Serie und Datum im Rand, das Video kommt in die Mitte
             szene = self.programm.szene
             self._basis = self.programm.nv12_aus(szene.mitte_video(thema, beschriftung(self.video), VX + VW)).copy()
@@ -192,7 +209,7 @@ class VideoAbschnitt:
             prozess.kill()
         # Ein beendeter Abschnitt wird nie wieder gezeigt (jede Runde baut neue): Mittelfeld (9 MB) und
         # vorgelesene Bilder (je 6 MB) gleich loslassen, nicht erst mit der Runde
-        self._basis = None
+        self._basis = self._angezeigt = None
         self._frei = queue.SimpleQueue()
         while True:
             try:
@@ -217,14 +234,27 @@ class VideoAbschnitt:
         self._ende.set()
 
     def _befehl(self, vaapi: bool) -> list[str]:
+        befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"]
         if vaapi:
-            return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-hwaccel", "vaapi",
-                    "-hwaccel_device", gpu.GERAET, "-hwaccel_output_format", "vaapi", "-i", str(self.video.pfad),
-                    "-an", "-vf",
-                    f"scale_vaapi=w={self.breite}:h={self.hoehe}:format=nv12,hwdownload,format=nv12,fps={FPS}",
-                    "-f", "rawvideo", "pipe:1"]
-        return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(self.video.pfad),
-                "-an", "-vf", f"scale={self.breite}:{self.hoehe},fps={FPS},format=nv12", "-f", "rawvideo", "pipe:1"]
+            befehl += ["-hwaccel", "vaapi", "-hwaccel_device", gpu.GERAET, "-hwaccel_output_format", "vaapi"]
+        filter_ = []
+        if self.tempo != 100:
+            filter_.extend(["settb=AVTB", f"setpts=(PTS-STARTPTS)*100/{self.tempo}"])
+        if self.oben is not None:
+            # Bei 4K keine Skalierung. Andere Quellgrößen erst auf den 4K-Rahmen bringen.
+            if "3840x2160" not in self.video.format:
+                filter_.append("scale_vaapi=w=3840:h=2160:format=nv12" if vaapi else "scale=3840:2160")
+            if vaapi:
+                filter_.extend(["hwdownload", "format=nv12"])
+            filter_.append(f"crop={BREITE}:{MH}:0:{self.oben}")
+        elif vaapi:
+            filter_.extend([f"scale_vaapi=w={self.breite}:h={self.hoehe}:format=nv12", "hwdownload", "format=nv12"])
+        else:
+            filter_.append(f"scale={self.breite}:{self.hoehe}")
+        filter_.append(f"fps={FPS}")
+        if not vaapi:
+            filter_.append("format=nv12")
+        return [*befehl, "-i", str(self.video.pfad), "-an", "-vf", ",".join(filter_), "-f", "rawvideo", "pipe:1"]
 
     def _dekodieren(self, vaapi: bool, groesse: int) -> int:
         befehl = self._befehl(vaapi)
@@ -286,6 +316,7 @@ class Programm:
         self._ablauf_schluessel = None
         self._letzte_mitte: np.ndarray | None = None
         self._balken_gesetzt = {}  # letzte Balkenkennung je Ausgabepuffer
+        self.schwenk_links = False
         self._letzter_aufruf: float | None = None
         self.zustand: dict = {"abschnitt": None, "nr": 0, "von": 0, "video_stockt": 0, "blende": False}
 
@@ -436,7 +467,8 @@ class Programm:
             elif self._letzte_mitte is not None and ueber > 0:
                 self._blende = {"mitte": self._letzte_mitte.copy(), "balken_t": vorher.balken_t,
                                 "seit": time.monotonic(), "dauer": ueber}
-        if self._i + 1 < len(self._abschnitte):  # den naechsten Abschnitt schon vorbereiten
+        if self._i + 1 < len(self._abschnitte) and getattr(self._akt, "dauer", None) != 0:
+            # Hinter einem unbegrenzten Standbild gibt es keinen nächsten Abschnitt.
             naechster = self._abschnitte[self._i + 1]
             if hasattr(naechster, "vorbereiten"):
                 naechster.vorbereiten()
@@ -445,10 +477,13 @@ class Programm:
 
     def _aufbauen(self, ablauf: list) -> list:
         """Die Abschnitte einer Runde; Videos werden je Runde neu ausgewaehlt (neue Videos kommen dazu)."""
+        from .kamera import Kamera
         abschnitte = []
         for element in ablauf:
             typ = element.get("typ")
-            if typ in ("vollbild", "kamera"):
+            if typ == "kamera" and element.get("ansicht") != "panorama":
+                abschnitte.append(Kamera(self, element))
+            elif typ in ("vollbild", "kamera"):
                 abschnitte.append(Stand(self, typ, element.get("dauer", 0)))
             elif typ == "video":
                 serie = element.get("serie") or "alle"
@@ -459,14 +494,15 @@ class Programm:
                 except Exception:  # noqa: BLE001 - ohne Videos geht es mit dem naechsten Element weiter
                     log.exception("Videos fuer den Ablauf nicht lesbar")
                     videos = []
-                abschnitte += [VideoAbschnitt(self, v) for v in videos]
+                oben = None if element.get("ansicht") == "ganz" else element.get("schnitt_oben", 300)
+                abschnitte += [VideoAbschnitt(self, v, oben=oben, tempo=element.get("tempo", 75)) for v in videos]
             elif typ in ("kalender", "fotos", "tagesvideo"):
                 try:
                     abschnitte += self._kalender_abschnitte(element, ablauf, abschnitte)
                 except Exception:  # noqa: BLE001 - ohne Kalender geht es mit dem naechsten Element weiter
                     log.exception("Kalender %s nicht lesbar", element.get("ordner"))
         if not abschnitte:  # kein Ablauf oder keine passenden Videos: Kamerabild
-            abschnitte = [Stand(self, "kamera", 0 if not ablauf else 60)]
+            abschnitte = [Kamera(self, {})] if not ablauf else [Stand(self, "kamera", 60)]
         return abschnitte
 
     def _kalender_abschnitte(self, element: dict, ablauf: list, bisher: list) -> list:
