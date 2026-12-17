@@ -24,7 +24,7 @@ waehrend der vorige laeuft.
 Die Balken kommen fertig aus szene.py und werden nur bei Aenderung eingesetzt, das Mittelfeld je Bild.
 Videos dekodiert ein eigenes ffmpeg (auf der Grafikeinheit: vaapi, scale_vaapi, hwdownload) zu rohem nv12.
 Bild() liefert, wie lange das Bild gilt: 1/25 s bei Video, 2/25 s bei Ueberblendungen, 1 s bei Standbildern;
-der Live-ffmpeg stempelt die Bilder nach Uhr und fuellt mit fps=25 auf (Machbarkeitsprobe 29.11.2026).
+die Ausgabe in live.py sendet das jeweils letzte fertige Bild mit festen 25 fps an ffmpeg.
 """
 
 import logging
@@ -141,6 +141,7 @@ class VideoAbschnitt:
         self.name = f"Video {video.pfad.stem}"
         self._prozess: subprocess.Popen | None = None
         self._bilder: queue.Queue = queue.Queue(VIDEO_PUFFER)
+        self._frei = queue.SimpleQueue()  # leere Rohbildpuffer zurück zum Dekoder
         self._ende = threading.Event()
         self._basis: np.ndarray | None = None
         self._gezeigt = 0
@@ -157,12 +158,7 @@ class VideoAbschnitt:
         if self._basis is None:  # Hintergrund-Mittelfeld mit Serie und Datum im Rand, das Video kommt in die Mitte
             szene = self.programm.szene
             self._basis = self.programm.nv12_aus(szene.mitte_video(thema, beschriftung(self.video), VX + VW)).copy()
-        roh = None
-        for _ in range(schritte):
-            try:
-                roh = self._bilder.get_nowait()
-            except queue.Empty:
-                break
+        roh = self._rohdaten(schritte)
         if roh is None:
             if self._gezeigt and not self._ende.is_set():
                 self.programm.zustand["video_stockt"] += 1
@@ -172,8 +168,22 @@ class VideoAbschnitt:
         uv = self._basis[BREITE * MH:].reshape(MH // 2, BREITE)
         y[:, VX:VX + VW] = f[:VW * MH].reshape(MH, VW)
         uv[:, VX:VX + VW] = f[VW * MH:].reshape(MH // 2, VW)
+        self._frei.put(roh)
         self._gezeigt += 1
         return self._basis
+
+    def _rohdaten(self, schritte: int):
+        """Übersprungene Bilder sofort zurückgeben, das letzte erst nach der Verarbeitung."""
+        roh = None
+        for _ in range(schritte):
+            try:
+                bild = self._bilder.get_nowait()
+            except queue.Empty:
+                break
+            if roh is not None:
+                self._frei.put(roh)
+            roh = bild
+        return roh
 
     def beenden(self) -> None:
         self._ende.set()
@@ -183,6 +193,7 @@ class VideoAbschnitt:
         # Ein beendeter Abschnitt wird nie wieder gezeigt (jede Runde baut neue): Mittelfeld (9 MB) und
         # vorgelesene Bilder (je 6 MB) gleich loslassen, nicht erst mit der Runde
         self._basis = None
+        self._frei = queue.SimpleQueue()
         while True:
             try:
                 self._bilder.get_nowait()
@@ -224,7 +235,10 @@ class VideoAbschnitt:
             return 0
         anzahl = 0
         while not self._ende.is_set():
-            puffer = bytearray(groesse)
+            try:
+                puffer = self._frei.get_nowait()
+            except queue.Empty:
+                puffer = bytearray(groesse)
             sicht, gelesen = memoryview(puffer), 0
             while gelesen < groesse:
                 k = self._prozess.stdout.readinto(sicht[gelesen:])
@@ -271,7 +285,7 @@ class Programm:
         self._blende: dict | None = None
         self._ablauf_schluessel = None
         self._letzte_mitte: np.ndarray | None = None
-        self._balken_gesetzt = None
+        self._balken_gesetzt = {}  # letzte Balkenkennung je Ausgabepuffer
         self._letzter_aufruf: float | None = None
         self.zustand: dict = {"abschnitt": None, "nr": 0, "von": 0, "video_stockt": 0, "blende": False}
 
@@ -347,6 +361,13 @@ class Programm:
             return self._bild_voll(jetzt, thema, werte, akt, blende, t, schritte)
         return self._bild_normal(jetzt, thema, werte, akt, blende, t, schritte)
 
+    def _ziel_wechseln(self) -> None:
+        # Erst nach dem Abschnittswechsel: das vorige Bild ist bis dahin Vorlage für Blenden.
+        if self.ausgabe is not None:
+            self.voll = self.ausgabe.freies_bild()
+            self._y = self.voll[:BREITE * HOEHE].reshape(HOEHE, BREITE)
+            self._uv = self.voll[BREITE * HOEHE:].reshape(HOEHE // 2, BREITE)
+
     def _bild_voll(self, jetzt, thema: dict, werte, akt, blende, t: float, schritte: int) -> float:
         """Ganzes Bild aus einem Vollbild-Abschnitt, oder Ueberblendung von bzw. zu einem."""
         if akt.vollflaeche:
@@ -356,6 +377,7 @@ class Programm:
                 self.zustand["blende"] = False
                 return 0.1
             ziel = akt.voll(thema, schritte)
+            self._ziel_wechseln()
         else:
             self._bild_normal(jetzt, thema, werte, akt, None, 1.0, schritte)
             ziel = self.voll
@@ -363,7 +385,7 @@ class Programm:
             np.copyto(self.voll, self.mische_voll(blende["voll"], ziel, t))
         elif ziel is not self.voll:
             np.copyto(self.voll, ziel)
-        self._balken_gesetzt = None  # die Balken sind ueberschrieben, beim naechsten normalen Bild neu setzen
+        self._balken_gesetzt.pop(id(self.voll), None)  # Vollbild überschreibt auch die Balken
         self.zustand["blende"] = bool(blende)
         if blende:
             return TAKT_BLENDE
@@ -376,6 +398,7 @@ class Programm:
         if blende:
             mitte = self._mische_mitte(blende["mitte"], mitte, t)
         self._letzte_mitte = mitte
+        self._ziel_wechseln()
         self._y[MITTE[0]:MITTE[1]] = mitte[:BREITE * MH].reshape(MH, BREITE)
         self._uv[MITTE[0] // 2:MITTE[1] // 2] = mitte[BREITE * MH:].reshape(MH // 2, BREITE)
 
@@ -385,10 +408,12 @@ class Programm:
         fertig = self.nv12_aus(self.szene.balken(jetzt, thema, werte)) if bt > 0 else None
         leer = self.nv12_aus(self.szene.balken_leer(thema)) if bt < 1 else None
         balken = fertig if bt >= 1 else leer if bt <= 0 else self._mische_balken(leer, fertig, bt)
-        kennung = (id(balken), self._nv12.get("balken", (None,))[0], bt)
-        if kennung != self._balken_gesetzt or 0 < bt < 1:
+        # Der Bildspeicher kann dieselbe Adresse später erneut erhalten. Daher den
+        # fachlichen Schlüssel für sichtbare und leere Balken pro Puffer merken.
+        kennung = (self._nv12.get("balken" if bt else "leer", (None,))[0], bt, id(balken))
+        if kennung != self._balken_gesetzt.get(id(self.voll)) or 0 < bt < 1:
             self._balken_setzen(balken)
-            self._balken_gesetzt = kennung
+            self._balken_gesetzt[id(self.voll)] = kennung
 
         self.zustand["blende"] = bool(blende)
         if blende:

@@ -2,7 +2,7 @@
 
 mischer.Programm setzt das ganze Bild (nv12) aus Balken (szene.py) und Mittelfeld
 (Kamerabild, Hintergrund, Videos, Ueberblendungen) nach dem Ablauf des Themas zusammen;
-ffmpeg stempelt die Bilder nach Uhr, fuellt auf 25 fps auf, laedt sie auf die Grafikeinheit
+die Ausgabe sendet das aktuelle Bild 25-mal pro Sekunde. ffmpeg laedt es auf die Grafikeinheit
 und kodiert mit h264_vaapi (gpu.py), ohne Grafikeinheit mit libx264. Der Kanal rechnet nur,
 solange jemand zuschaut oder eine Automation ihn gestartet hat: der erste Abruf startet ihn,
 LEERLAUF_S nach dem letzten endet ffmpeg und der Ordner wird geleert.
@@ -182,7 +182,7 @@ class Live(Kanal):
             verbindung, _ = server.accept()  # ffmpeg verbindet sich beim Oeffnen der Eingaben
             verbindung.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, PUFFER)
             start = time.monotonic()
-            ausgabe = _Ausgabe(verbindung, programm.voll.size, self.zustand)
+            ausgabe = _Ausgabe(verbindung, programm.voll, self.zustand)
             programm.ausgabe = ausgabe  # Clips richten ihren Ton an der Bildzeit aus
             while not self.stop.is_set() and self.aktiv() and ausgabe.fehler is None:
                 thema = self._thema()  # ein Themenwechsel wirkt mit dem naechsten Bild
@@ -279,9 +279,9 @@ class _Ausgabe:
     damit das Bild nicht hinter dem Ton zurueckfaellt.
     """
 
-    def __init__(self, verbindung, groesse: int, zustand: dict):
+    def __init__(self, verbindung, startbild: np.ndarray, zustand: dict):
         self.verbindung, self.zustand = verbindung, zustand
-        self.puffer = [np.zeros(groesse, np.uint8) for _ in range(3)]
+        self.puffer = [startbild, np.empty_like(startbild), np.empty_like(startbild)]
         self.fehler: OSError | None = None
         self._sperre = threading.Lock()
         self._bereit, self._in_arbeit, self._version, self._bewegt = 0, None, 0, False
@@ -294,12 +294,15 @@ class _Ausgabe:
         """Zeitmarke, die das naechste uebergebene Bild im Live-ffmpeg bekommt (s)."""
         return self.gesendet / FPS
 
+    def freies_bild(self) -> np.ndarray:
+        """Nur der Mischer schreibt. Der Sender kann bis zur Übergabe nur _bereit auswählen."""
+        with self._sperre:
+            return next(p for i, p in enumerate(self.puffer) if i not in (self._bereit, self._in_arbeit))
+
     def uebergeben(self, bild, bewegt: bool) -> None:
+        nr = next(i for i, p in enumerate(self.puffer) if p is bild)
         with self._sperre:
-            frei = next(i for i in range(3) if i not in (self._bereit, self._in_arbeit))
-        np.copyto(self.puffer[frei], bild)
-        with self._sperre:
-            self._bereit, self._version, self._bewegt = frei, self._version + 1, bewegt
+            self._bereit, self._version, self._bewegt = nr, self._version + 1, bewegt
 
     def beenden(self) -> None:
         self._ende.set()

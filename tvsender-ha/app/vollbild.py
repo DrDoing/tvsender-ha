@@ -404,12 +404,7 @@ class ClipAbschnitt(VideoAbschnitt):
     def voll(self, thema: dict, schritte: int = 1) -> np.ndarray:
         if self._flaeche is None:
             return self.programm.voll
-        roh = None
-        for _ in range(schritte):
-            try:
-                roh = self._bilder.get_nowait()
-            except Exception:  # noqa: BLE001 - queue.Empty
-                break
+        roh = self._rohdaten(schritte)
         if roh is not None:
             if self._ton and self.programm.ton is not None:  # mit dem ersten Bild den Ton starten
                 ausgabe = self.programm.ausgabe
@@ -422,6 +417,7 @@ class ClipAbschnitt(VideoAbschnitt):
             zy[y:y + self.hoehe, x:x + self.breite] = f[:self.breite * self.hoehe].reshape(self.hoehe, self.breite)
             zuv[y // 2:(y + self.hoehe) // 2, x:x + self.breite] = \
                 f[self.breite * self.hoehe:].reshape(self.hoehe // 2, self.breite)
+            self._frei.put(roh)
             self._gezeigt += 1
         elif self._gezeigt and not self._ende.is_set():
             self.programm.zustand["video_stockt"] += 1

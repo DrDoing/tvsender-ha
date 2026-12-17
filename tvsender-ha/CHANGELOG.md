@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0 – Weniger Speicherkopien beim Senden
+
+- Live und Themen schreiben direkt in einen freien der drei Ausgabepuffer. Das spart eine vollständige 4K-Kopie pro neu zusammengesetztem Bild. Jeder Puffer merkt sich seine eigenen Balken.
+- Videos und Clips verwenden die Speicherbereiche fertig verarbeiteter Rohbilder wieder. Bildformat, Encoder, Bildrate und Tonsteuerung bleiben unverändert.
+
 ## 0.11.0 – Leistungsdiagnose und Clip-Ton
 
 - Die Verwaltung zeigt während Live- und Themensendungen Messwerte im 10-Sekunden-Takt. Der Verlauf der letzten 8.640 Messpunkte lässt sich als JSON herunterladen. Optional liefert eine HA-Entität über die App-Option `leistung_sensor` die Leistung der Steckdose.
