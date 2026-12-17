@@ -184,12 +184,12 @@ class Live(Kanal):
             start = time.monotonic()
             ausgabe = _Ausgabe(verbindung, programm.voll, self.zustand)
             programm.ausgabe = ausgabe  # Clips richten ihren Ton an der Bildzeit aus
+            naechstes = time.monotonic()
             while not self.stop.is_set() and self.aktiv() and ausgabe.fehler is None:
                 thema = self._thema()  # ein Themenwechsel wirkt mit dem naechsten Bild
                 self.werte.beobachten([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
                 ton.einstellen(thema.get("radio"), thema.get("lautstaerke", radio.STANDARD_LAUTSTAERKE))
                 self.zustand["radio"] = dict(ton.zustand)
-                beginn = time.monotonic()
                 if self._von_vorn.is_set():
                     self._von_vorn.clear()
                     programm.von_vorn()
@@ -197,7 +197,13 @@ class Live(Kanal):
                 ausgabe.uebergeben(programm.voll, bewegt=takt < 1)
                 self.zustand.update(programm=dict(programm.zustand), thema=thema.get("name"))
                 # Das Senden laeuft im eigenen Faden; hier nur bis zum naechsten Bild des Programms warten
-                warten = beginn + takt - time.monotonic()
+                # Absolute Termine vermeiden, dass Wartezeit und Verwaltung bei jedem
+                # Bild den Mischer weiter gegenüber dem festen 25-Hz-Sendetakt verschieben.
+                naechstes += takt
+                jetzt = time.monotonic()
+                if naechstes <= jetzt:
+                    naechstes = jetzt  # nach längerer Arbeit keine Bildserie nachschieben
+                warten = naechstes - jetzt
                 if warten > 0:
                     self.stop.wait(warten)
             if ausgabe.fehler is not None:

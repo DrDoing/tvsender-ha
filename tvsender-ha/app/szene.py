@@ -1,5 +1,6 @@
 """Die Bausteine des Live-Bilds: Balken oben und unten, Mittelfeld, Hintergrund des Themas.
 
+  Standardaufteilung mit pro Thema einstellbaren Höhen:
   0-300     Balken oben: Uhr (Stunden und Minuten) und Datum links, Werte rechts
   300-1860  Mittelfeld: Kamerabild, Hintergrund oder Video (mischer.py setzt es zusammen)
   1860-2160 Balken unten: weitere Werte
@@ -94,26 +95,37 @@ class Szene:
         self._kamera_schluessel = None
         self._kamera: Image.Image | None = None
         self._cache: dict[str, tuple] = {}
+        self.layout(BALKEN, BALKEN)
+
+    def layout(self, oben, unten):
+        self.oben, self.unten = oben, unten
+        self.mh = HOEHE - oben - unten
+        self._cache.clear()
+        self._kamera_schluessel = self._kamera = None
+
+    @staticmethod
+    def kamerainfo(stand):
+        return "Kamerabild von " + datetime.fromtimestamp(stand).strftime("%H:%M:%S") if stand else ""
 
     # --- Bausteine fuer mischer.py -------------------------------------------
     # Jede Funktion liefert (schluessel, Bild); gleicher Schluessel = gleiches Bild, nicht neu umrechnen.
 
-    def balken(self, jetzt: datetime, thema: dict, werte) -> tuple:
-        """Balken oben und unten fertig (3840x600: 0-300 oben, 300-600 unten)."""
+    def balken(self, jetzt: datetime, thema: dict, werte, info="") -> tuple:
+        """Beide Balken als zusammenhängendes Bild."""
         oben = tuple((name, werte.text(e)) for name, e in thema.get("oben", []))
         unten = tuple((name, werte.text(e)) for name, e in thema.get("unten", []))
         self._hintergrund_laden(thema.get("hintergrund_pfad"))
-        schluessel = ("balken", self._hintergrund_schluessel, jetzt.strftime("%Y-%m-%d %H:%M"), oben, unten)
-        return self._merken("balken", schluessel, lambda: self._balken_zeichnen(jetzt, oben, unten))
+        schluessel = ("balken", self._hintergrund_schluessel, jetzt.strftime("%Y-%m-%d %H:%M"), oben, unten, info)
+        return self._merken("balken", schluessel, lambda: self._balken_zeichnen(jetzt, oben, unten, info))
 
     def balken_leer(self, thema: dict) -> tuple:
         """Die Balkenflaechen nur mit dem Hintergrund (Vollbild)."""
         self._hintergrund_laden(thema.get("hintergrund_pfad"))
         schluessel = ("leer", self._hintergrund_schluessel)
-        return self._merken("leer", schluessel, lambda: _balken_aus(self._hintergrund))
+        return self._merken("leer", schluessel, self._balken_aus)
 
     def mitte(self, thema: dict, art: str) -> tuple:
-        """Mittelfeld 3840x1560: "hintergrund" oder "kamera" (Kamerabild mittig auf dem Hintergrund)."""
+        """Mittelfeld in voller Breite: "hintergrund" oder "kamera" (Kamerabild mittig auf dem Hintergrund)."""
         self._hintergrund_laden(thema.get("hintergrund_pfad"))
         if art == "kamera":
             self._kamera_laden()
@@ -121,13 +133,7 @@ class Szene:
             return self._merken("kamera", schluessel, self._kamera_zeichnen)
         schluessel = ("hintergrund", self._hintergrund_schluessel)
         return self._merken("hintergrund", schluessel,
-                            lambda: self._hintergrund.crop((0, MITTE[0], BREITE, MITTE[1])))
-
-    def mitte_video(self, thema: dict, zeilen: tuple, frei_ab: int) -> tuple:
-        """Hintergrund-Mittelfeld fuer ein Video; `zeilen` (z. B. Serie, Datum) rechts unten im Rand ab x=`frei_ab`."""
-        self._hintergrund_laden(thema.get("hintergrund_pfad"))
-        schluessel = ("video", self._hintergrund_schluessel, zeilen, frei_ab)
-        return self._merken("video", schluessel, lambda: self._video_rand_zeichnen(zeilen, frei_ab))
+                            lambda: self._hintergrund.crop((0, self.oben, BREITE, HOEHE - self.unten)))
 
     def hintergrund(self, thema: dict) -> Image.Image:
         """Der Hintergrund des Themas (3840x2160, RGB); nicht veraendern, sondern kopieren."""
@@ -137,7 +143,8 @@ class Szene:
     def zeichnen(self, jetzt: datetime, thema: dict, werte, art: str = "kamera") -> Image.Image:
         """Ganzes Bild (fuer die Vorschau der Verwaltung)."""
         bild = Image.new("RGB", GROESSE)
-        _, balken = self.balken(jetzt, thema, werte)
+        self.layout(thema.get("hoehe_oben", BALKEN), thema.get("hoehe_unten", BALKEN))
+        stand = None
         mitte = None
         element = (thema.get("ablauf") or [{"typ": "kamera"}])[0]
         if art == "kamera" and element["typ"] == "kamera" and element.get("ansicht") != "panorama":
@@ -146,19 +153,25 @@ class Szene:
             if stand is not None:
                 try:
                     with Image.open(pfad) as quelle:
-                        daten = bahn(quelle.size, element)
+                        daten = bahn(quelle.size, element, self.mh)
                         if daten:
                             x, y, weg = daten
                             if element.get("richtung") == "links":
                                 x += weg
-                            mitte = quelle.crop((x, y, x + BREITE, y + MITTE[1] - MITTE[0]))
+                            mitte = quelle.crop((x, y, x + BREITE, y + self.mh))
                 except OSError:
                     pass
         if mitte is None:
             _, mitte = self.mitte(thema, art)
-        bild.paste(balken.crop((0, 0, BREITE, BALKEN)), (0, 0))
-        bild.paste(mitte, (0, MITTE[0]))
-        bild.paste(balken.crop((0, BALKEN, BREITE, 2 * BALKEN)), (0, MITTE[1]))
+        bild.paste(mitte, (0, self.oben))
+        if self.oben + self.unten:
+            info = self.kamerainfo(stand or self._kamera_schluessel) if element["typ"] == "kamera" else ""
+            if thema.get("balken", True):
+                _, balken = self.balken(jetzt, thema, werte, info)
+            else:
+                _, balken = self.balken_leer(thema)
+            bild.paste(balken.crop((0, 0, BREITE, self.oben)), (0, 0))
+            bild.paste(balken.crop((0, self.oben, BREITE, self.oben + self.unten)), (0, HOEHE - self.unten))
         return bild
 
     def _merken(self, fach: str, schluessel, erzeugen) -> tuple:
@@ -209,65 +222,53 @@ class Szene:
         except OSError as fehler:
             log.warning("Live: Kamerabild nicht lesbar: %s", fehler)
             return
-        hoehe = min(MITTE[1] - MITTE[0], round(bild.height * BREITE / bild.width))
+        hoehe = min(self.mh, round(bild.height * BREITE / bild.width))
         self._kamera = bild.resize((BREITE, hoehe), Image.Resampling.LANCZOS)
 
     # --- Zeichnen ------------------------------------------------------------
 
     def _kamera_zeichnen(self) -> Image.Image:
-        mitte = self._hintergrund.crop((0, MITTE[0], BREITE, MITTE[1]))
+        mitte = self._hintergrund.crop((0, self.oben, BREITE, HOEHE - self.unten))
         if self._kamera is not None:
             mitte.paste(self._kamera, (0, (mitte.height - self._kamera.height) // 2))
-        if self._kamera_schluessel:  # rechts unten, mit Kontur auch auf hellem Bild lesbar
-            stand = datetime.fromtimestamp(self._kamera_schluessel).strftime("%H:%M")
-            ImageDraw.Draw(mitte).text((BREITE - RAND, mitte.height - 24), f"Kamerabild {stand}", font=schrift(40),
-                                       fill=GRAU, anchor="rs", stroke_width=3, stroke_fill=(0, 0, 0))
         return mitte
 
-    def _video_rand_zeichnen(self, zeilen: tuple, frei_ab: int) -> Image.Image:
-        mitte = self._hintergrund.crop((0, MITTE[0], BREITE, MITTE[1]))
-        d = ImageDraw.Draw(mitte)
-        platz = BREITE - RAND - frei_ab - 30  # rechtsbuendig wie beim Kamerabild, mit Abstand zum Video
-        groesse = 40
-        while groesse > 24 and max(d.textlength(z, font=schrift(groesse)) for z in zeilen) > platz:
-            groesse -= 2
-        y = mitte.height - 24
-        for zeile in reversed(zeilen):  # von unten nach oben
-            d.text((BREITE - RAND, y), zeile, font=schrift(groesse), fill=GRAU, anchor="rs",
-                   stroke_width=3, stroke_fill=(0, 0, 0))
-            y -= round(groesse * 1.3)
-        return mitte
+    def _balken_aus(self):
+        bild = Image.new("RGB", (BREITE, self.oben + self.unten))
+        bild.paste(self._hintergrund.crop((0, 0, BREITE, self.oben)), (0, 0))
+        bild.paste(self._hintergrund.crop((0, HOEHE - self.unten, BREITE, HOEHE)), (0, self.oben))
+        return bild
 
-    def _balken_zeichnen(self, jetzt: datetime, oben: tuple, unten: tuple) -> Image.Image:
-        bild = _balken_aus(self._hintergrund)
-        schatten = Image.new("RGBA", bild.size, BALKEN_FARBE)
-        bild = Image.alpha_composite(bild.convert("RGBA"), schatten).convert("RGB")
+    def _balken_zeichnen(self, jetzt, oben, unten, info):
+        bild = self._balken_aus()
+        bild = Image.alpha_composite(bild.convert("RGBA"), Image.new("RGBA", bild.size, BALKEN_FARBE)).convert("RGB")
         d = ImageDraw.Draw(bild)
-        # Oben links die Uhr, darunter das Datum, oben rechts bis zu zwei Werte untereinander
-        d.text((RAND, 185), jetzt.strftime("%H:%M"), font=schrift(170, True), fill=WEISS, anchor="ls")
-        d.text((RAND, 270), f"{WOCHENTAGE[jetzt.weekday()]}, {jetzt.day}. {MONATE[jetzt.month - 1]} {jetzt.year}",
-               font=schrift(62), fill=GRAU, anchor="ls")
-        zeile = 115
-        start = BALKEN // 2 - (min(len(oben), 2) - 1) * zeile // 2
-        for i, (name, wert) in enumerate(oben[:2]):
-            y = start + i * zeile
-            d.text((BREITE - RAND, y), wert, font=schrift(96, True), fill=WEISS, anchor="rm")
-            breite = d.textlength(wert, font=schrift(96, True))
-            d.text((BREITE - RAND - breite - 45, y), name, font=schrift(64), fill=GRAU, anchor="rm")
-        # Unten (zweite Haelfte des Bilds) die weiteren Werte nebeneinander
-        mitte_y = BALKEN + BALKEN // 2
-        if unten:
+
+        def text(x, y, inhalt, px, platz, anker="mm", fett=False, farbe=GRAU):
+            font = schrift(max(1, round(px)), fett)
+            breite = d.textlength(inhalt, font=font)
+            if breite > platz:
+                font = schrift(max(1, int(px * platz / breite)), fett)
+            d.text((x, y), inhalt, font=font, fill=farbe, anchor=anker)
+
+        if self.oben:
+            f = min(1, self.oben / 300)
+            y = self.oben / 2
+            text(RAND, y + 35*f, jetzt.strftime("%H:%M"), 170*f, 980, "ls", True, WEISS)
+            datum = f"{WOCHENTAGE[jetzt.weekday()]}, {jetzt.day}. {MONATE[jetzt.month - 1]} {jetzt.year}"
+            text(RAND, y + 120*f, datum, 62*f, 1060, "ls")
+            text(BREITE // 2, y, info, 78*f, 1360, "mm", True, WEISS)
+            for i, (name, wert) in enumerate(oben[:2]):
+                pos = y + (i - (min(len(oben), 2) - 1) / 2) * 115*f
+                breite = min(600, d.textlength(wert, font=schrift(max(1, round(96*f)), True)))
+                text(BREITE - RAND, pos, wert, 96*f, 600, "rm", True, WEISS)
+                text(BREITE - RAND - breite - 45, pos, name, 64*f, 1010 - breite, "rm")
+        if self.unten and unten:
+            f = min(1, self.unten / 300)
+            y = self.oben + self.unten / 2
             feld = (BREITE - 2 * RAND) / len(unten)
             for i, (name, wert) in enumerate(unten):
                 x = RAND + feld * (i + 0.5)
-                d.text((x, mitte_y - 48), name, font=schrift(56), fill=GRAU, anchor="mm")
-                d.text((x, mitte_y + 45), wert, font=schrift(96, True), fill=WEISS, anchor="mm")
+                text(x, y - 48*f, name, 56*f, feld - 24)
+                text(x, y + 45*f, wert, 96*f, feld - 24, "mm", True, WEISS)
         return bild
-
-
-def _balken_aus(hintergrund: Image.Image) -> Image.Image:
-    """Oberen und unteren Streifen des Hintergrunds zu einem Bild 3840x600 zusammenlegen."""
-    bild = Image.new("RGB", (BREITE, 2 * BALKEN))
-    bild.paste(hintergrund.crop((0, 0, BREITE, BALKEN)), (0, 0))
-    bild.paste(hintergrund.crop((0, HOEHE - BALKEN, BREITE, HOEHE)), (0, BALKEN))
-    return bild

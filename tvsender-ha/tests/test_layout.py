@@ -1,0 +1,87 @@
+"""Drei Bildbereiche, Metadaten und 30-auf-25-Wiedergabe."""
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import numpy as np
+from PIL import Image
+
+from app import mischer, quelle, szene, themen
+
+
+class LayoutTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.s = szene.Szene(self.root)
+        self.p = mischer.Programm(self.s, self.root)
+        self.addCleanup(self.p.beenden)
+        self.jetzt = datetime(2026, 4, 11, 13, 49, 22)
+        self.v = quelle.Video(Path("2026-04-11_tal-west.mp4"), "tal-west", self.jetzt, 31, "3840x2160p30")
+
+    def test_speichern(self):
+        t = themen.Themen(self.root, self.root)
+        tid = t.aktiv()["id"]
+        t.aendern(tid, dict(hoehe_oben=200, hoehe_unten=160, ablauf=[dict(typ="video")]))
+        neu = themen.Themen(self.root, self.root).liste()["themen"][0]
+        self.assertEqual((neu["hoehe_oben"], neu["hoehe_unten"]), (200, 160))
+        self.assertEqual(neu["ablauf"][0]["schnitt_oben"], 180)
+        for wert in [-2, 101, 2000, None]:
+            with self.assertRaises(themen.ThemenFehler):
+                t.aendern(tid, dict(hoehe_oben=wert))
+
+    def test_layoutwechsel(self):
+        for o, u in [(200, 160), (0, 100), (112, 0), (0, 0), (300, 300)]:
+            thema = dict(hoehe_oben=o, hoehe_unten=u, ablauf=[dict(typ="vollbild", dauer=0)])
+            self.p.bild(self.jetzt, thema, Mock())
+            self.assertEqual(self.p.mh, 2160 - o - u)
+            self.assertEqual(self.s.zeichnen(self.jetzt, thema, Mock(), "hintergrund").size, (3840, 2160))
+            if o + u:
+                balken = np.full((o+u)*3840*3//2, 210, np.uint8)
+                self.p._balken_setzen(balken)
+                for ebene, teiler in [(self.p._y, 1), (self.p._uv, 2)]:
+                    a, b = o//teiler, (2160-u)//teiler
+                    self.assertTrue(np.all(ebene[:a] == 210))
+                    self.assertTrue(np.all(ebene[b:] == 210))
+                    self.assertTrue(np.all(ebene[a:b] != 210))
+
+    def test_dateiinfo(self):
+        self.assertEqual(self.s.kamerainfo(self.jetzt.timestamp()), "Kamerabild von 13:49:22")
+        self.s.layout(200, 160)
+        v = mischer.VideoAbschnitt(self.p, self.v, oben=180, tempo=83, hoehe=1800)
+        self.assertEqual(v.info, "Tal-West 11.04.2026")
+        for hw in [True, False]:
+            cmd = v._befehl(hw)
+            self.assertIn("crop=3840:1800:0:180", cmd[cmd.index("-vf")+1])
+            self.assertIn("*6/5", cmd[cmd.index("-vf")+1])
+        _, leer = self.s.balken(self.jetzt, {}, Mock())
+        _, kopf = self.s.balken(self.jetzt, {}, Mock(), v.info)
+        diff = np.any(np.asarray(kopf) != np.asarray(leer), axis=2)
+        y, x = np.where(diff)
+        self.assertLess(y.max(), 200)
+        self.assertLess(abs((x.min()+x.max())/2 - 1920), 10)
+
+    def test_kamera(self):
+        Image.new("RGB", (4100, 2160), "blue").save(self.root / "latest-any.jpg")
+        thema = dict(hoehe_oben=180, hoehe_unten=120, ablauf=[dict(typ="kamera", dauer=20)])
+        self.p.bild(self.jetzt, thema, Mock())
+        self.assertTrue(self.p._akt._bereit.wait(5))
+        self.p.bild(self.jetzt, thema, Mock())
+        self.assertEqual(self.p._letzte_mitte.size, 3840 * 1860 * 3 // 2)
+        self.assertIn("Kamerabild von", self.s._cache["balken"][0][-1])
+
+    def test_video(self):
+        with patch.object(quelle, "fuer_ablauf", return_value=[self.v]), patch.object(mischer.VideoAbschnitt, "starten"):
+            for ansicht in ["nativ", "ganz"]:
+                thema = dict(hoehe_oben=200, hoehe_unten=160, ablauf=[dict(typ="video", ansicht=ansicht)])
+                self.p.bild(self.jetzt, thema, Mock())
+                v = self.p._akt
+                v._bilder.put(bytearray([86]) * (v.breite * v.hoehe * 3 // 2))
+                self.p._blende = None
+                self.p.bild(self.jetzt, thema, Mock())
+                self.assertEqual(self.p._y[200, 1920], 86)
+                self.assertEqual(self.p._uv[999, 1920], 86)
+                self.assertEqual(self.s._cache["balken"][0][-1], "Tal-West 11.04.2026")

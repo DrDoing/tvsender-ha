@@ -95,6 +95,7 @@ class Themen:
                            "oben": thema.get("oben", []), "unten": thema.get("unten", []),
                            "radio": thema.get("radio"), "lautstaerke": thema.get("lautstaerke", LAUTSTAERKE),
                            "ablauf": thema.get("ablauf", []), "ueberblendung_s": thema.get("ueberblendung_s", 2.0),
+                           "hoehe_oben": thema.get("hoehe_oben", 300), "hoehe_unten": thema.get("hoehe_unten", 300),
                            "balken": thema.get("balken", True), "eigener_kanal": thema.get("eigener_kanal", False),
                            "hintergrund": bool(self._mit_pfad(tid)["hintergrund_pfad"]),
                            "format": self._format(tid, thema)}
@@ -159,8 +160,16 @@ class Themen:
                     neu[seite] = _werte(daten[seite], seite, grenze)
             if "radio" in daten:
                 neu["radio"] = _radio(daten["radio"])
+            for feld in ("hoehe_oben", "hoehe_unten"):
+                wert = daten.get(feld, neu.get(feld, 300))
+                if type(wert) is not int or wert < 0 or wert % 2:
+                    raise ThemenFehler("Balkenhöhen müssen gerade, nichtnegative Pixelzahlen sein.")
+                neu[feld] = wert
+            summe = neu["hoehe_oben"] + neu["hoehe_unten"]
+            if summe > 2156:
+                raise ThemenFehler("Für die Bildmitte müssen mindestens vier Pixel übrig bleiben.")
             if "ablauf" in daten:
-                neu["ablauf"] = _ablauf(daten["ablauf"])
+                neu["ablauf"] = _ablauf(daten["ablauf"], summe)
             for schalter in ("balken", "eigener_kanal"):
                 if schalter in daten:
                     neu[schalter] = bool(daten[schalter])
@@ -322,7 +331,7 @@ def _werte(liste, seite: str, grenze: int) -> list:
     return werte
 
 
-def _ablauf(liste) -> list:
+def _ablauf(liste, beschnitt=600) -> list:
     from .quelle import AUSWAHL  # spaet, damit themen.py ohne quelle.py testbar bleibt
     if not isinstance(liste, list):
         raise ThemenFehler("Ablauf: Liste erwartet")
@@ -359,11 +368,11 @@ def _ablauf(liste) -> list:
             if auswahl not in AUSWAHL:
                 raise ThemenFehler(f"Ablauf, Element {nr}: Auswahl {', '.join(AUSWAHL)}")
             ansicht = e.get("ansicht", "nativ")
-            oben = int(e.get("schnitt_oben", 300))
-            tempo = int(e.get("tempo", 75))
-            if ansicht not in ("nativ", "ganz") or not 0 <= oben <= 600 or oben % 2:
+            oben = int(e.get("schnitt_oben", beschnitt // 4 * 2))
+            tempo = int(e.get("tempo", 83))
+            if ansicht not in ("nativ", "ganz") or not 0 <= oben <= beschnitt or oben % 2:
                 raise ThemenFehler(f"Ablauf, Element {nr}: Ungültiger Videoausschnitt")
-            if tempo not in (50, 75, 100):
+            if tempo not in (50, 75, 83, 100):
                 raise ThemenFehler(f"Ablauf, Element {nr}: Ungültiges Videotempo")
             ablauf.append({"typ": "video", "serie": serie, "auswahl": auswahl,
                            "ansicht": ansicht, "schnitt_oben": oben, "tempo": tempo,

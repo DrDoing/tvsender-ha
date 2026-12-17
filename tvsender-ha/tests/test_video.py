@@ -12,11 +12,11 @@ from app import mischer, quelle, themen
 class VideoTest(unittest.TestCase):
     def setUp(self):
         self.video = quelle.Video(Path("test.mp4"), "test", datetime.now(), 1, "h264-high51-3840x2160p30")
-        self.p = Mock()
+        self.p = Mock(mh=1560)
 
     def test_vorgaben_und_editor(self):
         with patch.object(quelle, "fuer_ablauf", return_value=[self.video]):
-            for daten, erwartet in [({}, (300, 75)), ({"schnitt_oben": 0, "tempo": 50}, (0, 50)),
+            for daten, erwartet in [({}, (300, 83)), ({"schnitt_oben": 0, "tempo": 50}, (0, 50)),
                                     ({"ansicht": "ganz", "tempo": 100}, (None, 100))]:
                 e = {"typ": "video", **daten}
                 for ablauf in ([e], themen._ablauf([e])):
@@ -49,4 +49,4 @@ class VideoTest(unittest.TestCase):
         v._bilder.put(b)
         self.assertTrue(np.all(v.mitte({}) == 30))
         self.assertIs(v._frei.get_nowait(), a)
-        self.p.szene.mitte_video.assert_not_called()
+        self.p.szene.mitte.assert_not_called()

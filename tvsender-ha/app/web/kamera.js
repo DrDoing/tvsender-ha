@@ -43,14 +43,23 @@ function kameraEditor(zeile, e) {
   const begrenzen = (x, max) => Math.min(max, Math.max(0, x));
   function zeichne(t = 0.5) {
     const k = zeile.kameraLesen(), aus = k.richtung === "aus";
+    const mh = 2160 - beschnitt;
+    q("modus").options[0].textContent = "Nativ · 3840 × " + mh;
     q("weg").disabled = q("bewegung").disabled = aus;
     q("xwert").textContent = k.x + " %";
     q("ywert").textContent = k.y + " %";
     q("spielen").disabled = true;
     if (!bild) return;
     const {w, h} = bild;
+    foto.hidden = w < 3840 || h < mh;
+    if (foto.hidden) {
+      q("kaminfo").textContent = "Quelle zu klein. Der Sender zeigt das Gesamtpanorama.";
+      return;
+    }
+    q("kaminfo").textContent = bild.zeit + " · " + w + " × " + h +
+      " · Weißen Rahmen ziehen oder Regler nutzen. Die gestrichelte Linie zeigt den gesamten Schwenkbereich.";
     const weg = aus ? 0 : Math.min(w - 3840, 3840, Math.max(100, k.weg));
-    const dx = w - 3840 - weg, dy = h - 1560;
+    const dx = w - 3840 - weg, dy = h - mh;
     const x = dx * k.x / 100, y = dy * k.y / 100;
     geometrie = {dx, dy, weg};
     q("x").disabled = dx === 0;
@@ -61,7 +70,7 @@ function kameraEditor(zeile, e) {
       el.style.top = 100 * y / h + "%";
       el.style.left = 100 * (x + (el === rahmen ? t * weg : 0)) / w + "%";
       el.style.width = 100 * (3840 + (el === fahrt ? weg : 0)) / w + "%";
-      el.style.height = 100 * 1560 / h + "%";
+      el.style.height = 100 * mh / h + "%";
     }
   }
   function stopp() {
@@ -82,12 +91,8 @@ function kameraEditor(zeile, e) {
       const daten = await abruf;
       if (laden !== abruf) return;
       if (daten.fehler) throw new Error(daten.fehler);
-      if (daten.w < 3840 || daten.h < 1560) throw new Error("Quelle zu klein. Der Sender zeigt das Gesamtpanorama.");
       bild = daten;
       foto.querySelector("img").src = "data:image/jpeg;base64," + bild.jpeg;
-      foto.hidden = false;
-      q("kaminfo").textContent = bild.zeit + " · " + bild.w + " × " + bild.h +
-        " · Weißen Rahmen ziehen oder Regler nutzen. Die gestrichelte Linie zeigt den gesamten Schwenkbereich.";
       zeichne();
     } catch (fehler) {
       if (laden === abruf) q("kaminfo").textContent = fehler.message;

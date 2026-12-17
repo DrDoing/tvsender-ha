@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0 – Bildaufteilung, Aufnahmeinfo und Wiedergabe
+
+- Höhe der oberen und unteren Leiste pro Thema in geraden Pixeln wählen. Die Mitte, der Kamerarahmen und der Videobeschnitt passen sich an. Voreinstellung 300 / 1560 / 300 Pixel.
+- Mittig im Kopf erscheint die Kamerabildzeit einschließlich Sekunden oder der Serienname mit Aufnahmedatum. Ohne Kopf oder bei ausgeschalteten Balken entfällt die Anzeige.
+- Für 30-fps-Zeitraffer ist 83⅓ % die neue Vorgabe, sofern kein Tempo gespeichert wurde. So passen 30 Bilder in 1,2 Sekunden bei 25 fps. Der Bildmischer plant die Ausgabetermine fortlaufend.
+- Für Live- und Themenkanäle steigt die Zielbitrate von 16 auf 22 Mbit/s bei weiterhin maximal 25 Mbit/s. Die liview-Originale bleiben unverändert.
+
 ## 0.13.0 – Native Kamera, Schwenk, Videoausschnitt und Tempo
 
 - Das Kamerabild nutzt standardmäßig einen nativen Ausschnitt von 3840 × 1560. Im Themeneditor den Rahmen auf dem aktuellen Panorama verschieben und die Bewegung mit „Schwenk testen“ prüfen. Alternativ bleibt „Gesamtpanorama“ mit Aufnahmezeit verfügbar.

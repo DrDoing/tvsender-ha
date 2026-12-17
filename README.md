@@ -150,6 +150,14 @@ Im Themeneditor beim Ablauf-Element **Fotos** den **Clip-Ton** wählen und speic
 
 Unter **Themen → Bearbeiten → Ablauf** ein **Kamerabild** wählen oder über **+ Element** hinzufügen. Ohne Ablauf läuft die native Kamera automatisch. In der nativen Ansicht zeigt der weiße Rahmen die Mitte des Schwenks, die gestrichelte Umrandung den gesamten Weg. Den Rahmen mit Maus oder Finger ziehen oder die Position an den Reglern einstellen. **Foto aktualisieren** holt das aktuelle Panorama. **Schwenk testen** bewegt den Rahmen über dem Foto. Erst **Speichern** übernimmt die Auswahl.
 
-- **Nativ** zeigt zwischen den Balken 3840 × 1560 Originalpixel. Pro neuem JPEG wird der benötigte Streifen im Hintergrund vorbereitet. Die Uhrzeit des Kamerafotos ist nur unter **Gesamtpanorama** eingeblendet. Diese Ansicht ist auch der Rückfall für zu kleine Bilder.
+- **Nativ** zeigt zwischen den Balken 3840 × 1560 Originalpixel. Pro neuem JPEG wird der benötigte Streifen im Hintergrund vorbereitet. Bei zu kleinen Bildern wechselt die Anzeige zum Gesamtpanorama.
 - **Schwenk** erlaubt aus, links, rechts oder wechselnde Richtung. Die Strecke reicht von 100 bis 3840 Pixeln, begrenzt durch die Bildbreite. Die Position verschiebt den gesamten Weg. Bei 3840 Pixeln Weg auf einem 7680 Pixel breiten Bild ist der horizontale Spielraum ausgeschöpft. Die Bewegung kann sanft oder gleichmäßig verlaufen. Bei Dauer 0 pendelt der Ausschnitt alle 30 Sekunden zurück. Der Standard für bisherige Kameraelemente ist nativ, mittig, 400 Pixel, sanft und wechselnd.
-- **Videos** haben eigene Regler für den vertikalen Beschnitt der 4K-Quelle und das Tempo. Standard sind 300 Pixel Beschnitt oben und unten sowie 75 % Geschwindigkeit. Für die frühere Darstellung **Ganzes Bild mit Rand** und **100 %** wählen.
+- **Videos** haben eigene Regler für den vertikalen Beschnitt der 4K-Quelle und das Tempo. In 0.13.0 waren 300 Pixel Beschnitt oben und unten sowie 75 % Geschwindigkeit voreingestellt. Für die frühere Darstellung **Ganzes Bild mit Rand** und **100 %** wählen.
+
+## Bildaufteilung und Wiedergabe ab 0.14.0
+
+Im Themeneditor unter **Bildaufteilung** den oberen und unteren Rand getrennt in geraden Pixeln einstellen. Die Ausgabe bleibt 3840 × 2160. Bei 200 px oben und 160 px unten bleiben 3840 × 1800 für Kamera und Video. Der Kamerarahmen passt sich direkt an. Der Regler beim Video verteilt die 360 abgeschnittenen Zeilen auf Ober- und Unterkante. Die gesamte Aufteilung gilt je Thema für die normale Ansicht. Vollbild-Elemente belegen weiterhin den ganzen Bildschirm.
+
+Im oberen Rand steht mittig die Zeit der Kamerabilddatei (lokale Änderungszeit) oder die Serie mit Datum aus dem Videonamen. Bei 0 px oben oder deaktivierter Anzeige von Uhr und Werten ist auch die Aufnahmeinfo ausgeblendet.
+
+Bei 30-fps-Quellen ergibt **83⅓ %** ein Quellbild je Ausgabebild bei 25 fps. Diese Vorgabe greift auch bei alten Videoelementen ohne gespeichertes Tempo. Bereits gewählte Tempostufen bleiben erhalten. Die Zielbitrate beträgt 22 Mbit/s, die Spitze 25 Mbit/s. Die Quellauflösung begrenzt die erreichbare Detailzeichnung.

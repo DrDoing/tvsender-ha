@@ -72,6 +72,14 @@
     <p><label><input type="checkbox" id="balken"> Uhr und Werte oben und unten</label>
       <label><input type="checkbox" id="eigenerkanal"> als eigener Kanal</label>
       <span class="leise">(eigener Kanal: läuft unabhängig von Live, z. B. ein Adventskalender)</span></p>
+    <h3>Bildaufteilung · 3840 × 2160</h3>
+    <div class="kamoptionen">
+      <label>Oberer Rand <input type="number" id="hoehe_oben" min="0" max="2156" step="2" required> px</label>
+      <strong id="mitte" aria-live="polite"></strong>
+      <label>Unterer Rand <input type="number" id="hoehe_unten" min="0" max="2156" step="2" required> px</label>
+      <button id="standardhoehe">Je 300 px</button>
+    </div>
+    <p class="leise">Alle Bereiche nutzen die volle Breite. Gerade Pixelzahlen wählen. Oben erscheinen Uhr, Aufnahmeinfo und Werte. Bei 0 px entfällt der jeweilige Rand.</p>
     <h3>Ablauf <span class="leise">(läuft in Schleife; leer = native Kamera automatisch, für Einstellungen „+ Element“ wählen)</span></h3>
     <div class="zeilen" id="ablauf"></div>
     <p><button id="ablaufplus">+ Element</button> Überblendung <input type="number" id="ueberblendung" min="0" max="10" step="0.5" style="width:5em"> s</p>
@@ -237,6 +245,24 @@ const AUSWAHL = {neueste: "neueste", heute: "von heute", gestern: "von gestern",
 const optionen = (werte, gewaehlt) => Object.entries(werte)
   .map(([w, t]) => `<option value="${esc(w)}"${w === gewaehlt ? " selected" : ""}>${esc(t)}</option>`).join("");
 
+let beschnitt = 600;
+function hoehenZeigen() {
+  const oben = $("hoehe_oben"), unten = $("hoehe_unten");
+  const gesamt = oben.valueAsNumber + unten.valueAsNumber;
+  const ok = oben.validity.valid && unten.validity.valid && gesamt <= 2156;
+  $("speichern").disabled = !ok;
+  $("mitte").className = ok ? "" : "fehler";
+  $("mitte").textContent = ok ? `Mitte 3840 × ${2160 - gesamt} px` : "Gerade Höhen wählen, zusammen höchstens 2156 px.";
+  if (!ok) return;
+  beschnitt = gesamt;
+  for (const z of $("ablauf").children) z.layout();
+}
+for (const id of ["hoehe_oben", "hoehe_unten"]) $(id).oninput = () => { markieren(); hoehenZeigen(); };
+$("standardhoehe").onclick = () => {
+  $("hoehe_oben").value = $("hoehe_unten").value = 300;
+  markieren(); hoehenZeigen();
+};
+
 function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
   const z = document.createElement("div");
   z.className = "wert ablauf";
@@ -249,8 +275,8 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     `<span class="sterne">ab <input class="nsterne" type="number" min="1" max="5" style="width:3.5em" value="${Number(e.sterne || 4)}"> ★</span> ` +
     `Anzahl <input class="anzahl" type="number" min="1" max="20" style="width:4em" value="${Number(e.anzahl || 1)}"> ` +
     `<label>Ansicht <select class="ansicht">${optionen({nativ: "4K · volle Breite", ganz: "Ganzes Bild mit Rand"}, e.ansicht || "nativ")}</select></label> ` +
-    `<label>Tempo <select class="tempo">${optionen({"100": "100 %", "75": "75 %", "50": "50 %"}, String(e.tempo ?? 75))}</select></label> ` +
-    `<span class="ausschnitt"><label>Ausschnitt oben <input class="schnitt" type="range" min="0" max="600" step="2" value="${Number(e.schnitt_oben ?? 300)}"> unten</label> ` +
+    `<label>Tempo <select class="tempo">${optionen({"100": "100 %", "83": "83⅓ % · 30 auf 25 fps", "75": "75 %", "50": "50 %"}, String(e.tempo ?? 83))}</select></label> ` +
+    `<span class="ausschnitt"><label>Ausschnitt oben <input class="schnitt" type="range" min="0" max="${beschnitt}" step="2" value="${Number(e.schnitt_oben ?? 2 * Math.floor(beschnitt / 4))}"> unten</label> ` +
     `<output class="schnitttext"></output></span></span>` +
     `<span class="kal">/media/<input class="ordner" size="16" placeholder="adventskalender" value="${esc(e.ordner || "")}"> ` +
     `<span class="tvp">Vollbild davor/danach <input class="tpause" type="number" min="0" max="30" step="0.5" style="width:4em" value="${Number(e.pause_s ?? 2)}"> s</span>` +
@@ -269,7 +295,7 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     z.querySelector(".vid").hidden = !video;
     z.querySelector(".ausschnitt").hidden = z.querySelector(".ansicht").value !== "nativ";
     const oben = Number(z.querySelector(".schnitt").value);
-    z.querySelector(".schnitttext").textContent = `Beschnitt oben ${oben} px · unten ${600 - oben} px`;
+    z.querySelector(".schnitttext").textContent = `Beschnitt oben ${oben} px · unten ${beschnitt - oben} px`;
     z.querySelector(".kal").hidden = typ !== "kalender" && typ !== "fotos" && typ !== "tagesvideo";
     z.querySelector(".tvp").hidden = typ !== "tagesvideo";
     z.querySelector(".kaltag").hidden = typ !== "kalender";
@@ -277,9 +303,16 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     z.querySelector(".wechsel").hidden = z.querySelector(".tage").value !== "bisher";
     z.querySelector(".sterne").hidden = z.querySelector(".auswahl").value !== "sterne";
   };
+  const schnitt = z.querySelector(".schnitt");
+  let anteil = beschnitt ? Number(schnitt.value) / beschnitt : 0.5;
+  z.layout = () => {
+    schnitt.max = beschnitt;
+    schnitt.value = 2 * Math.round(anteil * beschnitt / 2);
+    zeigen();
+  };
   z.querySelector(".typ").onchange = zeigen;
   z.querySelector(".ansicht").onchange = zeigen;
-  z.querySelector(".schnitt").oninput = zeigen;
+  schnitt.oninput = () => { anteil = beschnitt ? Number(schnitt.value) / beschnitt : 0.5; zeigen(); };
   z.querySelector(".auswahl").onchange = zeigen;
   z.querySelector(".tage").onchange = zeigen;
   zeigen();
@@ -466,6 +499,9 @@ function oeffnen(id) {
   }
   panoramaAbruf = null;
   $("ablauf").innerHTML = "";
+  $("hoehe_oben").value = t.hoehe_oben ?? 300;
+  $("hoehe_unten").value = t.hoehe_unten ?? 300;
+  hoehenZeigen();
   (t.ablauf || []).forEach(e => ablaufZeile(e));
   $("ueberblendung").value = t.ueberblendung_s ?? 2;
   $("balken").checked = t.balken !== false;
@@ -490,6 +526,8 @@ $("speichern").onclick = async () => {
   try {
     await post(`verwaltung/themen/${offen}`, {name: $("ename").value, oben: werteLesen("oben"), unten: werteLesen("unten"),
                                               radio, lautstaerke: Number($("lautstaerke").value),
+                                              hoehe_oben: Number($("hoehe_oben").value),
+                                              hoehe_unten: Number($("hoehe_unten").value),
                                               ablauf: ablaufLesen(), ueberblendung_s: Number($("ueberblendung").value),
                                               balken: $("balken").checked, eigener_kanal: $("eigenerkanal").checked});
     markieren(false);

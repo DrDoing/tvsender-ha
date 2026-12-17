@@ -86,4 +86,4 @@ class DiagnoseTest(unittest.TestCase):
                 self.assertEqual(leistung._watt("sensor.test"), erwartet)
 
     def test_4k(self):
-        self.assertEqual((gpu.BREITE, gpu.HOEHE, gpu.FPS, gpu.BITRATE), (3840, 2160, 25, "16M"))
+        self.assertEqual((gpu.BREITE, gpu.HOEHE, gpu.FPS, gpu.BITRATE), (3840, 2160, 25, "22M"))

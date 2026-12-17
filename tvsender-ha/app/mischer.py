@@ -4,7 +4,7 @@ Ein Thema kann einen Ablauf haben, der in Schleife laeuft:
   {"typ": "vollbild", "dauer": s}   nur der Hintergrund, auch in den Balken
   {"typ": "kamera", "dauer": s}     Kamerabild von liview im Mittelfeld
   {"typ": "video", "serie": "alle" | <Serie>, "auswahl": neueste|heute|gestern|favoriten|sterne|zufall,
-   "anzahl": n, "sterne": n}         Videos von liview, nativ 3840x1560 oder ganz 2772x1560 mit Rand
+   "anzahl": n, "sterne": n}         Videos von liview, nativ oder ganz mit Rand je nach Balkenhöhe
   {"typ": "kalender", "ordner": <unter /media>, "erster_tag": "12-01"}
                                     Bilderkalender: Tuerchen des Tages oeffnen (vollbild.py, kalender.py)
   {"typ": "fotos", "ordner": ..., "tage": "heute" | "bisher", "dauer": s, "tageswechsel_s": s}
@@ -44,7 +44,6 @@ from .szene import BALKEN, BREITE, HOEHE, MITTE
 log = logging.getLogger("tv_sender.mischer")
 
 MH = MITTE[1] - MITTE[0]               # Mittelfeld 1560
-VW, VX = 2772, 534                     # Video ganz mit Rand, gerade Werte fuer nv12
 FPS = 25
 TAKT_VIDEO, TAKT_BLENDE, TAKT_STEHEND = 1 / FPS, 2 / FPS, 1.0
 TYPEN = ("vollbild", "kamera", "video")
@@ -53,13 +52,13 @@ VIDEO_PUFFER = 4                       # dekodierte Bilder auf Vorrat
 
 
 def beschriftung(video: quelle.Video) -> tuple:
-    """Zeilen neben einem Video: Serie und Aufnahmetag, z. B. ("Sonnenaufgang", "30.11.2026")."""
+    """Serienname und Aufnahmetag für die Kopfzeile."""
     zeitraum = re.fullmatch(ZEITRAUM + r"-(\d\d)(\d\d)-(\d\d)(\d\d)", video.serie)
     serie = (f"Zeitraum {zeitraum[1]}:{zeitraum[2]}–{zeitraum[3]}:{zeitraum[4]}" if zeitraum
              else titel(gruppe(video.serie)))
     tag = re.match(r"(\d{4})-(\d\d)-(\d\d)_", video.pfad.name)  # liview-Namen beginnen mit dem Aufnahmetag
     datum = f"{tag[3]}.{tag[2]}.{tag[1]}" if tag else video.zeitpunkt.strftime("%d.%m.%Y")
-    return (serie, datum)
+    return (video.serie.title() if "-" in video.serie and not zeitraum else serie, datum)
 
 
 # --- Bilder ---------------------------------------------------------------------
@@ -135,12 +134,16 @@ class VideoAbschnitt:
     vollflaeche = False
     balken_t = 1.0
 
-    def __init__(self, programm, video: quelle.Video, *, oben: int | None = None, tempo: int = 100):
+    def __init__(self, programm, video: quelle.Video, *, oben: int | None = None, tempo: int = 100,
+                 hoehe: int = MH):
         self.programm, self.video = programm, video
         self.oben, self.tempo = oben, tempo  # None = bisherige Ansicht mit Seitenrändern
-        self.breite, self.hoehe = (BREITE if oben is not None else VW), MH
+        self.hoehe = hoehe
+        self.breite = BREITE if oben is not None else max(4, hoehe * 16 // 9 // 4 * 4)
+        self.x = (BREITE - self.breite) // 2
         self._angezeigt = None
         self.name = f"Video {video.pfad.stem}"
+        self.info = " ".join(beschriftung(video))
         self._prozess: subprocess.Popen | None = None
         self._bilder: queue.Queue = queue.Queue(VIDEO_PUFFER)
         self._frei = queue.SimpleQueue()  # leere Rohbildpuffer zurück zum Dekoder
@@ -172,19 +175,15 @@ class VideoAbschnitt:
                     self.programm.zustand["video_stockt"] += 1
                 return np.frombuffer(self._angezeigt, np.uint8)
             return self.programm.nv12_aus(self.programm.szene.mitte(thema, "hintergrund"))
-        if self._basis is None:  # Hintergrund-Mittelfeld mit Serie und Datum im Rand, das Video kommt in die Mitte
-            szene = self.programm.szene
-            self._basis = self.programm.nv12_aus(szene.mitte_video(thema, beschriftung(self.video), VX + VW)).copy()
+        if self._basis is None:  # Video mittig auf dem Hintergrund, Beschriftung im Kopf
+            self._basis = self.programm.nv12_aus(self.programm.szene.mitte(thema, "hintergrund")).copy()
         roh = self._rohdaten(schritte)
         if roh is None:
             if self._gezeigt and not self._ende.is_set():
                 self.programm.zustand["video_stockt"] += 1
             return self._basis
         f = np.frombuffer(roh, np.uint8)
-        y = self._basis[:BREITE * MH].reshape(MH, BREITE)
-        uv = self._basis[BREITE * MH:].reshape(MH // 2, BREITE)
-        y[:, VX:VX + VW] = f[:VW * MH].reshape(MH, VW)
-        uv[:, VX:VX + VW] = f[VW * MH:].reshape(MH // 2, VW)
+        self._basis.reshape(-1, BREITE)[:, self.x:self.x + self.breite] = f.reshape(-1, self.breite)
         self._frei.put(roh)
         self._gezeigt += 1
         return self._basis
@@ -239,14 +238,15 @@ class VideoAbschnitt:
             befehl += ["-hwaccel", "vaapi", "-hwaccel_device", gpu.GERAET, "-hwaccel_output_format", "vaapi"]
         filter_ = []
         if self.tempo != 100:
-            filter_.extend(["settb=AVTB", f"setpts=(PTS-STARTPTS)*100/{self.tempo}"])
+            faktor = "6/5" if self.tempo == 83 else f"100/{self.tempo}"
+            filter_.extend(["settb=AVTB", f"setpts=(PTS-STARTPTS)*{faktor}"])
         if self.oben is not None:
             # Bei 4K keine Skalierung. Andere Quellgrößen erst auf den 4K-Rahmen bringen.
             if "3840x2160" not in self.video.format:
                 filter_.append("scale_vaapi=w=3840:h=2160:format=nv12" if vaapi else "scale=3840:2160")
             if vaapi:
                 filter_.extend(["hwdownload", "format=nv12"])
-            filter_.append(f"crop={BREITE}:{MH}:0:{self.oben}")
+            filter_.append(f"crop={BREITE}:{self.hoehe}:0:{self.oben}")
         elif vaapi:
             filter_.extend([f"scale_vaapi=w={self.breite}:h={self.hoehe}:format=nv12", "hwdownload", "format=nv12"])
         else:
@@ -302,6 +302,7 @@ class Programm:
         self.voll[:BREITE * HOEHE], self.voll[BREITE * HOEHE:] = 16, 128  # schwarz, bis das erste Bild fertig ist
         self._y = self.voll[:BREITE * HOEHE].reshape(HOEHE, BREITE)
         self._uv = self.voll[BREITE * HOEHE:].reshape(HOEHE // 2, BREITE)
+        self.oben, self.unten, self.mh = BALKEN, BALKEN, MH
         self._mische_mitte = Mischer(BREITE * MH * 3 // 2)
         self._mische_balken = Mischer(BREITE * 2 * BALKEN * 3 // 2)
         self._mische_voll_puffer: Mischer | None = None  # erst, wenn ein Vollbild-Abschnitt vorkommt (50 MB)
@@ -361,7 +362,17 @@ class Programm:
         ueber = float(thema.get("ueberblendung_s", UEBERBLENDUNG_S) or 0)
         kalendertag = jetzt.date() if any(e.get("typ") in ("kalender", "fotos", "tagesvideo")
                                          for e in ablauf) else None
-        schluessel = (thema.get("id"), repr(ablauf), ueber, kalendertag)
+        layout = (thema.get("hoehe_oben", BALKEN), thema.get("hoehe_unten", BALKEN))
+        if layout != (self.oben, self.unten):
+            self.oben, self.unten = layout
+            self.mh = HOEHE - sum(layout)
+            self.szene.layout(*layout)
+            self._mische_mitte = Mischer(BREITE * self.mh * 3 // 2)
+            self._mische_balken = Mischer(BREITE * sum(layout) * 3 // 2)
+            self._nv12.clear()
+            self._balken_gesetzt.clear()
+            self._letzte_mitte = self._blende = None
+        schluessel = (thema.get("id"), repr(ablauf), ueber, kalendertag, layout)
         self._thema_fuer_aufbau = thema
         if schluessel != self._ablauf_schluessel:  # anderes Thema oder Ablauf geaendert: neu beginnen
             # Beim Tageswechsel auch den bereits vorbereiteten nächsten Clip stoppen.
@@ -430,13 +441,22 @@ class Programm:
             mitte = self._mische_mitte(blende["mitte"], mitte, t)
         self._letzte_mitte = mitte
         self._ziel_wechseln()
-        self._y[MITTE[0]:MITTE[1]] = mitte[:BREITE * MH].reshape(MH, BREITE)
-        self._uv[MITTE[0] // 2:MITTE[1] // 2] = mitte[BREITE * MH:].reshape(MH // 2, BREITE)
+        self._y[self.oben:HOEHE - self.unten] = mitte[:BREITE * self.mh].reshape(self.mh, BREITE)
+        self._uv[self.oben // 2:(HOEHE - self.unten) // 2] = mitte[BREITE * self.mh:].reshape(self.mh // 2, BREITE)
+        if self.mh == HOEHE:
+            self.zustand["blende"] = bool(blende)
+            return TAKT_BLENDE if blende else TAKT_VIDEO if akt.bewegt else TAKT_STEHEND
 
         bt = akt.balken_t if not blende else blende["balken_t"] + (akt.balken_t - blende["balken_t"]) * t
         if thema.get("balken") is False:  # Thema ohne Uhr und Werte: oben und unten nur der Hintergrund
             bt = 0.0
-        fertig = self.nv12_aus(self.szene.balken(jetzt, thema, werte)) if bt > 0 else None
+        info = ""
+        if isinstance(akt, VideoAbschnitt):
+            info = akt.info
+        elif akt.art == "kamera":
+            stand = getattr(akt, "stand", None) or self.szene._kamera_schluessel
+            info = self.szene.kamerainfo(stand)
+        fertig = self.nv12_aus(self.szene.balken(jetzt, thema, werte, info)) if bt > 0 else None
         leer = self.nv12_aus(self.szene.balken_leer(thema)) if bt < 1 else None
         balken = fertig if bt >= 1 else leer if bt <= 0 else self._mische_balken(leer, fertig, bt)
         # Der Bildspeicher kann dieselbe Adresse später erneut erhalten. Daher den
@@ -458,6 +478,7 @@ class Programm:
             self._abschnitte, self._i = self._aufbauen(ablauf), 0
         self._akt = self._abschnitte[self._i]
         self._akt.starten()
+        self._letzter_aufruf = None
         if vorher is not None:
             vorher.beenden()
             if getattr(self._akt, "eingang", None) is not None:
@@ -494,8 +515,12 @@ class Programm:
                 except Exception:  # noqa: BLE001 - ohne Videos geht es mit dem naechsten Element weiter
                     log.exception("Videos fuer den Ablauf nicht lesbar")
                     videos = []
-                oben = None if element.get("ansicht") == "ganz" else element.get("schnitt_oben", 300)
-                abschnitte += [VideoAbschnitt(self, v, oben=oben, tempo=element.get("tempo", 75)) for v in videos]
+                beschnitt = HOEHE - self.mh
+                oben = min(beschnitt, element.get("schnitt_oben", beschnitt // 4 * 2))
+                if element.get("ansicht") == "ganz":
+                    oben = None
+                abschnitte += [VideoAbschnitt(self, v, oben=oben, tempo=element.get("tempo", 83),
+                                              hoehe=self.mh) for v in videos]
             elif typ in ("kalender", "fotos", "tagesvideo"):
                 try:
                     abschnitte += self._kalender_abschnitte(element, ablauf, abschnitte)
@@ -558,7 +583,8 @@ class Programm:
         return abschnitte
 
     def _balken_setzen(self, balken: np.ndarray) -> None:
-        by = balken[:BREITE * 2 * BALKEN].reshape(2 * BALKEN, BREITE)
-        buv = balken[BREITE * 2 * BALKEN:].reshape(BALKEN, BREITE)
-        self._y[:BALKEN], self._y[HOEHE - BALKEN:] = by[:BALKEN], by[BALKEN:]
-        self._uv[:BALKEN // 2], self._uv[(HOEHE - BALKEN) // 2:] = buv[:BALKEN // 2], buv[BALKEN // 2:]
+        h = self.oben + self.unten
+        by, buv = balken.reshape(-1, BREITE)[:h], balken.reshape(-1, BREITE)[h:]
+        self._y[:self.oben], self._y[HOEHE - self.unten:] = by[:self.oben], by[self.oben:]
+        self._uv[:self.oben // 2] = buv[:self.oben // 2]
+        self._uv[(HOEHE - self.unten) // 2:] = buv[self.oben // 2:]
