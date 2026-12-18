@@ -22,6 +22,7 @@ from .kalender import Kalender, BILDER, CLIPS, erster_tag_gueltig, ordner_guelti
 from .sender import gruppe
 from .protokoll import PUFFER
 from .szene import GROESSE, Szene, cover, speicher_freigeben
+from .themen import ThemenFehler, GRENZEN, _ablauf, _werte
 
 log = logging.getLogger("tv_sender.verwaltung")
 
@@ -225,16 +226,64 @@ class Verwaltung:
         except OSError:
             return None
 
-    def vorschau(self, tid: str) -> bytes:
-        """Das Live-Bild dieses Themas mit aktuellen Werten, verkleinert, als JPEG."""
+    def vorschau(self, tid: str, entwurf: dict | None = None) -> bytes:
+        """Ein gewähltes Ablauf-Element mit aktuellen bzw. ungespeicherten Einstellungen."""
         thema = self.themen.holen(tid)
+        index = 0
+        if entwurf is not None:
+            if not isinstance(entwurf, dict):
+                raise ThemenFehler("Vorschau: Einstellungen erwartet.")
+            oben = entwurf.get("hoehe_oben", thema.get("hoehe_oben", 300))
+            unten = entwurf.get("hoehe_unten", thema.get("hoehe_unten", 300))
+            if any(type(h) is not int or h < 0 or h % 2 for h in (oben, unten)) or oben + unten > 2156:
+                raise ThemenFehler("Ungültige Bildaufteilung für die Vorschau.")
+            thema.update(hoehe_oben=oben, hoehe_unten=unten, balken=bool(entwurf.get("balken", thema.get("balken", True))))
+            for seite in ("oben", "unten"):
+                thema[seite] = _werte(entwurf.get(seite, thema.get(seite, [])), seite, GRENZEN[seite])
+            ablauf_entwurf = entwurf.get("ablauf", thema.get("ablauf", []))
+            index = entwurf.get("element", 0)
+            if not isinstance(ablauf_entwurf, list) or type(index) is not int or index < 0 or index >= max(1, len(ablauf_entwurf)):
+                raise ThemenFehler("Vorschau-Element nicht vorhanden.")
+            if ablauf_entwurf:
+                # Nur das ausgewählte Element muss gültig sein, auch wenn gerade
+                # ein anderes Element erst mit Eingaben gefüllt wird.
+                gewaehlt = _ablauf([ablauf_entwurf[index]], oben + unten)[0]
+                thema["ablauf"] = [e if isinstance(e, dict) else {} for e in ablauf_entwurf]
+                thema["ablauf"][index] = gewaehlt
+            else:
+                thema["ablauf"] = []
         werte = _Werte([e for _, e in (*thema.get("oben", []), *thema.get("unten", []))])
-        ablauf = thema.get("ablauf") or []
-        art = "hintergrund" if ablauf and ablauf[0].get("typ") == "vollbild" else "kamera"
-        bild = self._kalender_vorschau(ablauf[0]) if ablauf and ablauf[0].get("typ") == "kalender" else None
+        ablauf = thema.get("ablauf") or [{"typ": "kamera"}]
+        element = dict(ablauf[index])
+        art = element["typ"]
+        thema["ablauf"] = [element]
+        if art in ("fotos", "tagesvideo"):
+            element["erster"] = next((e["erster_tag"] for e in ablauf if e.get("typ") == "kalender" and e.get("ordner") == element.get("ordner") and isinstance(e.get("erster_tag"), str) and erster_tag_gueltig(e["erster_tag"])), "12-01")
+        mini = self.ablauf_mini(tid, element) if art in ("video", "fotos", "tagesvideo") else None
         with self._szene_sperre:
-            if bild is None:
-                bild = Szene(self.liview).zeichnen(datetime.now().astimezone(), thema, werte, art).resize(VORSCHAU)
+            szene = Szene(self.liview)
+            oben, unten = thema.get("hoehe_oben", 300), thema.get("hoehe_unten", 300)
+            mh = 2160 - oben - unten
+            szene.layout(oben, unten)
+            if art == "vollbild":
+                bild = szene.hintergrund(thema).resize(VORSCHAU)
+            elif art == "kalender":
+                bild = self._kalender_vorschau(element) or szene.hintergrund(thema).resize(VORSCHAU)
+            elif art in ("fotos", "tagesvideo"):
+                bild = cover(Image.open(io.BytesIO(mini)).convert("RGB"), VORSCHAU) if mini else szene.hintergrund(thema).resize(VORSCHAU)
+            elif art == "video":
+                mitte = szene.mitte(thema, "hintergrund")[1].copy()
+                if mini:
+                    quelle_ = Image.open(io.BytesIO(mini)).convert("RGB")
+                    if element.get("ansicht", "nativ") == "nativ":
+                        schnitt = min(2160 - mh, element.get("schnitt_oben", (2160 - mh) // 2))
+                        mitte = quelle_.resize(GROESSE).crop((0, schnitt, 3840, schnitt + mh))
+                    else:
+                        breite = max(4, mh * 16 // 9 // 4 * 4)
+                        mitte.paste(quelle_.resize((breite, mh)), ((3840 - breite) // 2, 0))
+                bild = szene.zeichnen(datetime.now().astimezone(), thema, werte, "hintergrund", mitte=mitte).resize(VORSCHAU)
+            else:
+                bild = szene.zeichnen(datetime.now().astimezone(), thema, werte, "kamera").resize(VORSCHAU)
         puffer = io.BytesIO()
         bild.save(puffer, "JPEG", quality=85)
         del bild

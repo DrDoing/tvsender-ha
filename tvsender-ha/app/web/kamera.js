@@ -19,7 +19,8 @@ function kameraEditor(zeile, e, container = zeile) {
       <div class="freieform" hidden>
         <label>Höhe <input type="range" min="4" max="2160" step="1" class="freihoehe"></label>
         <label>Darstellung <select class="effekt">
-          <option value="ausblenden">Nach unten ausblenden</option>
+          <option value="transparent">Zum Hintergrund ausblenden (transparent)</option>
+          <option value="ausblenden">Nach Schwarz ausblenden</option>
           <option value="spiegel">Spiegelung mit Verlauf</option>
           <option value="schwarz">Schwarzer Rand</option>
           <option value="dehnen">Auf Bildmitte dehnen</option>
@@ -54,7 +55,7 @@ function kameraEditor(zeile, e, container = zeile) {
   q("bewegung").value = e.bewegung || "sanft";
   q("weg").value = e.weg ?? 400;
   q("form").value = e.form || "proportional";
-  q("effekt").value = e.effekt || "ausblenden";
+  q("effekt").value = e.effekt || "transparent";
   q("zoom").max = Math.max(7680, e.breite ?? 0);
   q("freihoehe").max = Math.max(2160, e.hoehe ?? 0);
   q("zoom").value = e.breite ?? 3840;
@@ -76,13 +77,29 @@ function kameraEditor(zeile, e, container = zeile) {
     const W = ziel.width, H = Math.max(1, Math.round(W * mh / 3840));
     if (ziel.height !== H) ziel.height = H;
     const ctx = ziel.getContext("2d");
-    ctx.fillStyle = "black";
-    ctx.fillRect(0, 0, W, H);
+    const transparent = k.effekt === "transparent" && k.form === "frei";
+    ctx.clearRect(0, 0, W, H);
+    if (!transparent) {
+      ctx.fillStyle = "black";
+      ctx.fillRect(0, 0, W, H);
+    }
     const sx = img.naturalWidth / bild.w, sy = img.naturalHeight / bild.h;
     const frei = k.form === "frei" && k.effekt !== "dehnen";
     const bw = frei ? Math.min(W, Math.round(b * H / h)) : W;
     const bh = frei ? Math.max(1, Math.min(H, Math.round(h * W / b))) : H;
     ctx.drawImage(img, x*sx, y*sy, b*sx, h*sy, (W-bw)/2, 0, bw, bh);
+    if (transparent) {
+      const verlauf = ctx.createLinearGradient(0, bh * .72, 0, bh);
+      verlauf.addColorStop(0, "transparent");
+      verlauf.addColorStop(1, "black");
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.fillStyle = verlauf;
+      ctx.fillRect(0, bh * .72, W, H - bh * .72);
+      ctx.globalCompositeOperation = "destination-over";
+      hintergrundZeichnen(ctx, W, H);
+      ctx.globalCompositeOperation = "source-over";
+      return;
+    }
     if (bh === H || k.effekt === "schwarz") return;
     if (k.effekt === "spiegel") {
       const spiegel = Math.max(bh, H-bh);
@@ -190,7 +207,7 @@ function kameraEditor(zeile, e, container = zeile) {
   q("resetzoom").onclick = () => {
     q("form").value = "proportional";
     q("zoom").value = 3840;
-    stopp(); markieren();
+    stopp(); vorschauWaehlen(zeile); markieren();
   };
   q("wolken").onclick = () => {
     q("form").value = "frei";
@@ -200,7 +217,7 @@ function kameraEditor(zeile, e, container = zeile) {
     q("y").value = 0;
     q("effekt").value = "spiegel";
     q("kamtest").open = true;
-    stopp(); markieren();
+    stopp(); vorschauWaehlen(zeile); markieren();
   };
   function punkt(ev) {
     const r = foto.getBoundingClientRect();
@@ -244,7 +261,7 @@ function kameraEditor(zeile, e, container = zeile) {
     if (g.dx) q("x").value = 100 * begrenzen(x - g.weg/2, g.dx) / g.dx;
     if (g.dy) q("y").value = 100 * begrenzen(y, g.dy) / g.dy;
     zeichne();
-    markieren();
+    vorschauWaehlen(zeile); markieren();
   };
   foto.onlostpointercapture = () => { griff = null; };
   q("spielen").onclick = () => {

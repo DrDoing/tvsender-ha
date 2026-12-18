@@ -173,6 +173,15 @@
   .themenkopf .zaehler + span { margin-left: 0; }
   #editor button:focus-visible, #editor input:focus-visible, #editor summary:focus-visible { outline: 2px solid #72b6ff; outline-offset: 2px; }
   #editor #speichern:not(.wichtig) { background: #2473be; border-color: #5094da; }
+  #editor .themenleiste { position: sticky; top: 0; z-index: 20; background: #1b2027; padding: 10px 0; border-bottom: 1px solid #414c59; }
+  #editor button[data-speichern]:not(.wichtig) { background: #2473be; border-color: #5094da; }
+  #editor .speicherstatus { color: var(--leise); font-size: 12px; }
+  #themenbereich > .themeninhalt { padding: 12px; }
+  #themenbereich .themenkonfiguration { margin: 0; }
+  #vorschauauswahl { width: 100%; color: var(--text); background: #131b23; border: 1px solid #485666; border-radius: 6px; padding: 7px 9px; font: inherit; }
+  .ablauf .medienbild { max-width: 100%; width: 100%; }
+  .ablauffuss { display: flex; justify-content: flex-end; gap: 8px; align-items: center; margin-top: 12px; }
+  .ablaufaktionen { flex-wrap: wrap; }
   @media (min-width: 1500px) { .sensorgruppen { grid-template-columns: 1fr 1fr; align-items: start; } }
   @media (max-width: 790px) { .themenstudio, .bildaufteilung { grid-template-columns: 1fr; } }
   @media (max-width: 560px) { .sensorzeile, .sensorbeschriftung { grid-template-columns: minmax(0, 1fr) minmax(75px, .7fr) auto; gap: 4px; } .sensorzeile .wertnummer, .sensorbeschriftung > :first-child { display: none; } .sensorzeile .wertaktionen button { padding: 4px 6px; } }
@@ -199,9 +208,9 @@
   <p><input id="neuname" placeholder="Name des neuen Themas"> <button id="neu">Neues Thema</button> <span id="tfehler" class="fehler"></span></p>
   <div id="editor" hidden>
     <div class="themenleiste"><label class="feld themenname">Themenname<input id="ename"></label>
-      <button id="speichern">Speichern</button><button id="schliessen">Schließen</button>
+      <button id="speichern" data-speichern>Speichern</button><button id="undo" title="Letzte Änderung rückgängig machen">↶ Rückgängig</button><button id="redo" title="Änderung wiederholen">↷ Wiederholen</button><button id="schliessen">Schließen</button>
       <span id="emeldung" class="leise" role="status"></span></div>
-    <div class="themenkonfiguration">
+    <details class="themenkarte" id="themenbereich" open><summary class="themenkopf">Themenkonfiguration · Hintergrund, Radio, Live-Vorschau und Bildaufteilung</summary><div class="themeninhalt"><div class="themenkonfiguration">
       <div class="themenstudio">
         <div class="themengruppe">
           <details class="themenkarte" open><summary class="themenkopf">Hintergrund &amp; Kanal</summary><div class="themeninhalt">
@@ -230,7 +239,8 @@
           </div></details>
         </div>
         <div class="ablaufgruppe vorschaugruppe"><h3>Live-Vorschau <span class="leise">· 4K · 16:9</span></h3>
-          <img id="vorschau" alt="Vorschau des Live-Bilds"><span class="leise">Vorschau des gespeicherten Themas. Änderungen an Bildaufteilung und Sensorwerten werden beim Speichern übernommen.</span>
+          <label class="feld">Ablauf-Element<select id="vorschauauswahl"></select></label>
+          <img id="vorschau" alt="Vorschau des ausgewählten TV-Bilds"><span id="vorschauhinweis" class="leise" role="status">Vorschau der aktuellen Einstellungen</span>
         </div>
       </div>
       <details class="themenkarte bildkarte" open><summary class="themenkopf">Bildaufteilung &amp; Anzeigewerte <span class="zaehler">3840 × 2160</span></summary><div class="themeninhalt">
@@ -254,10 +264,10 @@
           </div></details>
         </div><datalist id="entitaeten"></datalist>
       </div></details>
-    </div>
+    </div></div></details>
     <h3>Ablauf <span class="leise">(läuft in Schleife; leer = native Kamera automatisch, für Einstellungen „+ Element“ wählen)</span></h3>
-    <div class="ablaufwerkzeuge"><span class="leise" id="ablaufanzahl"></span><button type="button" id="ablaufzu">Alle zuklappen</button><button type="button" id="ablaufauf">Alle aufklappen</button></div><div class="zeilen" id="ablauf"></div>
-    <p><button id="ablaufplus">+ Element</button> Überblendung <input type="number" id="ueberblendung" min="0" max="10" step="0.5" style="width:5em"> s</p>
+    <div class="ablaufwerkzeuge"><span class="leise" id="ablaufanzahl"></span><button type="button" id="ablaufzu">Alle zuklappen</button><button type="button" id="ablaufauf">Alle aufklappen</button><button data-speichern>Speichern</button></div><div class="zeilen" id="ablauf"></div>
+    <p><button id="ablaufplus">+ Element</button> Überblendung <input type="number" id="ueberblendung" min="0" max="10" step="0.5" style="width:5em"> s <button data-speichern>Speichern</button></p>
   </div>
 </section>
 <section><h2>Grafikeinheit</h2>
@@ -365,6 +375,9 @@ let offen = null;            // id des Themas im Editor
 let namen = {};              // entity_id -> friendly_name
 let radio = null;            // Sender im Editor (wird mit "Speichern" uebernommen)
 let geaendert = false;       // Editor hat ungespeicherte Aenderungen
+let historie = [], historiePos = -1, historieTimer, gespeichert = "", historieAnwenden = false, speichert = false;
+let vorschauKarte = null, vorschauTimer, vorschauGeneration = 0, vorschauLaeuft = false, vorschauNachholen = false, vorschauURL;
+let editorHintergrund = new Image();
 const post = async (pfad, daten, typ = "application/json") => {
   const r = await fetch(pfad, {method: "POST", headers: {"Content-Type": typ},
                                body: typ === "application/json" ? JSON.stringify(daten || {}) : daten});
@@ -389,10 +402,97 @@ async function themenLaden() {
 
 // --- ungespeicherte Aenderungen ---------------------------------------------
 function markieren(an = true) {
+  if (historieAnwenden) return;
   geaendert = an;
-  $("speichern").classList.toggle("wichtig", an);
+  speicherKnopfStatus();
   if (an) { $("emeldung").textContent = "nicht gespeichert"; $("emeldung").className = "offen"; }
+  if (an && offen) {
+    clearTimeout(historieTimer);
+    historieTimer = setTimeout(historieEintragen, 300);
+    vorschauAnfordern();
+  }
 }
+function speicherKnopfStatus() {
+  const gueltig = hoehenGueltig() && kanalnummerGueltig();
+  for (const knopf of $("editor").querySelectorAll("[data-speichern]")) {
+    knopf.disabled = speichert || !gueltig;
+    knopf.classList.toggle("wichtig", geaendert);
+    knopf.textContent = speichert ? "Speichert …" : "Speichern";
+  }
+  $("undo").disabled = speichert || historiePos <= 0;
+  $("redo").disabled = speichert || historiePos >= historie.length - 1;
+}
+function editorZustand() {
+  const rohwerte = seite => [...$(seite).children].map(z => [z.querySelector(".n").value, z.querySelector(".e").value]);
+  return {name: $("ename").value, oben: rohwerte("oben"), unten: rohwerte("unten"), radio,
+          lautstaerke: $("lautstaerke").value, hoehe_oben: $("hoehe_oben").value, hoehe_unten: $("hoehe_unten").value,
+          ablauf: ablaufLesen(), ueberblendung_s: $("ueberblendung").value, balken: $("balken").checked,
+          eigener_kanal: $("eigenerkanal").checked, kanalnummer: $("kanalnummer").value};
+}
+function historieEintragen() {
+  clearTimeout(historieTimer);
+  if (!offen || historieAnwenden) return;
+  const jetzt = JSON.stringify(editorZustand());
+  if (historie[historiePos] !== jetzt) {
+    historie.splice(historiePos + 1);
+    historie.push(jetzt);
+    if (historie.length > 50) historie.shift();
+    historiePos = historie.length - 1;
+  }
+  geaendert = jetzt !== gespeichert;
+  speicherKnopfStatus();
+  melden("emeldung", geaendert ? "nicht gespeichert" : "gespeichert");
+}
+function historieNeu() {
+  clearTimeout(historieTimer);
+  gespeichert = JSON.stringify(editorZustand());
+  historie = [gespeichert]; historiePos = 0; geaendert = false;
+  speicherKnopfStatus();
+}
+function historieSchritt(richtung) {
+  if (!offen || speichert) return;
+  historieEintragen();
+  const index = historiePos + richtung;
+  if (index < 0 || index >= historie.length) return;
+  const scroll = window.scrollY, kartenOffen = [...$("ablauf").children].map(z => z.open);
+  const vorschauNr = Math.max(0, [...$("ablauf").children].indexOf(vorschauKarte));
+  historiePos = index;
+  historieAnwenden = true;
+  try {
+    const zustand = JSON.parse(historie[index]);
+    $("ename").value = zustand.name;
+    for (const seite of ["oben", "unten"]) {
+      $(seite).replaceChildren();
+      zustand[seite].forEach(w => wertZeile(seite, w));
+    }
+    $("ablauf").replaceChildren(); vorschauKarte = null;
+    $("hoehe_oben").value = zustand.hoehe_oben;
+    $("hoehe_unten").value = zustand.hoehe_unten;
+    hoehenZeigen();
+    zustand.ablauf.forEach((e, i) => ablaufZeile(e, !!kartenOffen[i]));
+    vorschauKarte = $("ablauf").children[vorschauNr] || $("ablauf").firstElementChild;
+    $("ueberblendung").value = zustand.ueberblendung_s;
+    $("balken").checked = zustand.balken;
+    $("eigenerkanal").checked = zustand.eigener_kanal;
+    $("kanalnummer").value = zustand.kanalnummer;
+    radio = zustand.radio; $("lautstaerke").value = zustand.lautstaerke;
+    ablaufNummern(); grenzenZeigen(); kanalZeigen(); radioZeigen(); lautZeigen();
+    geaendert = historie[index] !== gespeichert;
+  } finally { historieAnwenden = false; }
+  speicherKnopfStatus();
+  melden("emeldung", geaendert ? "nicht gespeichert" : "gespeichert");
+  vorschauAnfordern(); window.scrollTo(0, scroll);
+}
+$("undo").onclick = () => historieSchritt(-1);
+$("redo").onclick = () => historieSchritt(1);
+$("editor").addEventListener("keydown", ev => {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.target.matches("input:not([type=range]), textarea, select")) return;
+  const taste = ev.key.toLowerCase();
+  if (taste === "z" || taste === "y") {
+    ev.preventDefault();
+    historieSchritt(taste === "y" || ev.shiftKey ? 1 : -1);
+  }
+});
 const verwerfen = () => !geaendert || confirm("Die Änderungen an diesem Thema sind nicht gespeichert. Verwerfen?");
 $("editor").addEventListener("input", ev => {
   if (ev.target.matches("#ename, .wert input, #lautstaerke, #ablauf select, #ablauf input, #ueberblendung, #balken, #eigenerkanal, #kanalnummer")) markieren();
@@ -420,7 +520,7 @@ function hoehenZeigen() {
   const oben = $("hoehe_oben"), unten = $("hoehe_unten");
   const gesamt = oben.valueAsNumber + unten.valueAsNumber;
   const ok = hoehenGueltig();
-  $("speichern").disabled = !ok || !kanalnummerGueltig();
+  speicherKnopfStatus();
   $("mitte").className = ok ? "" : "fehler";
   $("mitte").textContent = ok ? `Mitte 3840 × ${2160 - gesamt} px` : "Gerade Höhen wählen, zusammen höchstens 2156 px.";
   $("bildschema").setAttribute("aria-hidden", String(!ok));
@@ -447,7 +547,7 @@ function kanalZeigen() {
   const gueltig = kanalnummerGueltig();
   $("kanalhinweis").textContent = !gueltig ? "Gültige ganze Kanalnummer ab 3 eingeben." : "Leer lassen für automatische Vergabe oder zum Behalten der bisherigen Nummer. Vergebene und reservierte Nummern sind geschützt.";
   $("kanalhinweis").className = gueltig ? "leise" : "fehler";
-  $("speichern").disabled = !hoehenGueltig() || !gueltig;
+  speicherKnopfStatus();
 }
 $("eigenerkanal").onchange = kanalZeigen;
 $("kanalnummer").oninput = kanalZeigen;
@@ -462,6 +562,8 @@ function ablaufNummern() {
     z.querySelector('[data-z="hoch"]').disabled = i === 0;
     z.querySelector('[data-z="runter"]').disabled = i === zeilen.length - 1;
   });
+  vorschauAuswahlAktualisieren();
+  speicherKnopfStatus();
 }
 function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
   const z = document.createElement("details");
@@ -471,7 +573,7 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
   z.innerHTML = `<summary class="ablaufkopf"><span class="ablaufnummer"></span><span class="ablaufmini"><span class="ablaufsymbol" aria-hidden="true"></span><img hidden alt="Vorschaubild"><canvas width="208" height="117" hidden aria-label="Kameraausschnitt"></canvas></span><span><span class="ablauftitel"></span><span class="ablaufinfo"></span></span><span class="ablaufdauer"></span><span class="ablaufpfeil" aria-hidden="true">⌄</span></summary>` +
     `<div class="ablaufinhalt"><div class="ablaufleiste"><label class="feld">Elementtyp<select class="typ">${optionen(ABLAUFTYPEN, e.typ)}</select></label>` +
     `<label class="stand feld">Dauer (s)<input class="dauer" type="number" min="0" max="3600" value="${Number(e.dauer ?? 30)}"></label>` +
-    `<div class="ablaufaktionen"><button data-z="hoch" title="Nach oben" aria-label="Nach oben">↑</button><button data-z="runter" title="Nach unten" aria-label="Nach unten">↓</button><button data-z="weg" title="Entfernen">Entfernen</button></div></div>` +
+    `<div class="ablaufaktionen"><button data-tv-vorschau>TV-Vorschau</button><button data-speichern>Speichern</button><button data-z="hoch" title="Nach oben" aria-label="Nach oben">↑</button><button data-z="runter" title="Nach unten" aria-label="Nach unten">↓</button><button data-z="weg" title="Entfernen">Entfernen</button></div></div>` +
     `<div class="vid ablaufstudio"><div class="ablaufgruppen"><div class="ablaufgruppe"><h4>Videoauswahl</h4><div class="ablauffelder"><label class="feld">Serie<select class="serie">${optionen(serienWahl, e.serie || "alle")}</select></label>` +
     `<label class="feld">Auswahl<select class="auswahl">${optionen(AUSWAHL, e.auswahl || "neueste")}</select></label>` +
     `<label class="sterne feld">Ab Sternen<input class="nsterne" type="number" min="1" max="5" value="${Number(e.sterne || 4)}"></label>` +
@@ -489,7 +591,37 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
     `<div class="ablaufgruppe medienvorschau" hidden><h4>Beispielvorschau</h4><canvas class="medienbild" width="320" height="180" hidden></canvas><span class="medienhinweis">Kein Vorschaubild verfügbar.</span></div></div>`;
   const q = name => z.querySelector("." + name);
   const mini = q("ablaufmini").querySelector("img"), canvas = q("ablaufmini").querySelector("canvas");
-  let miniURL, miniTimer;
+  let miniURL, miniTimer, miniBereit = false;
+  function medienZeichnen() {
+    if (!miniBereit || !mini.naturalWidth || q("typ").value === "kamera") return;
+    const bild = q("medienbild"), video = q("typ").value === "video";
+    if (video) {
+      const mh = 2160 - beschnitt;
+      bild.width = 640;
+      bild.height = Math.max(1, Math.round(640 * mh / 3840));
+      const ctx = bild.getContext("2d");
+      if (q("ansicht").value === "nativ") {
+        const oben = Number(q("schnitt").value);
+        ctx.drawImage(mini, 0, mini.naturalHeight * oben / 2160, mini.naturalWidth, mini.naturalHeight * mh / 2160, 0, 0, bild.width, bild.height);
+      } else {
+        hintergrundZeichnen(ctx, bild.width, bild.height);
+        const w = Math.max(1, Math.round(bild.height * 16 / 9));
+        ctx.drawImage(mini, (bild.width - w) / 2, 0, w, bild.height);
+      }
+      canvas.width = 208;
+      canvas.height = Math.max(1, Math.round(208 * mh / 3840));
+      canvas.getContext("2d").drawImage(bild, 0, 0, canvas.width, canvas.height);
+      canvas.hidden = false;
+      mini.hidden = true;
+    } else {
+      bild.width = mini.naturalWidth;
+      bild.height = mini.naturalHeight;
+      bild.getContext("2d").drawImage(mini, 0, 0);
+      mini.hidden = false;
+    }
+    bild.hidden = false;
+    q("medienhinweis").hidden = true;
+  }
   function zusammenfassung() {
     const typ = q("typ").value;
     const text = name => q(name).selectedOptions[0]?.textContent || "";
@@ -497,7 +629,7 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
     q("ablauftitel").textContent = ABLAUFTYPEN[typ];
     q("ablaufsymbol").textContent = ABLAUFSYMBOLE[typ];
     const still = typ === "vollbild" || typ === "kamera";
-    q("ablaufdauer").textContent = still ? (Number(q("dauer").value) ? `${q("dauer").value} s` : "Dauer 0 s") : typ === "video" ? `${q("anzahl").value} Videos · variabel` : typ === "fotos" ? `${q("fdauer").value} s je Foto` : "Variabel";
+    q("ablaufdauer").textContent = still ? (Number(q("dauer").value) ? `${q("dauer").value} s` : "Dauer 0 s") : typ === "video" ? `${q("anzahl").value} ${Number(q("anzahl").value) === 1 ? "Video" : "Videos"} · variabel` : typ === "fotos" ? `${q("fdauer").value} s je Foto` : "Variabel";
     const k = z.kameraLesen();
     q("ablaufinfo").textContent = typ === "vollbild" ? "Hintergrund des Themas" : typ === "kamera" ? (k.ansicht === "panorama" ? "Gesamtpanorama" : `Ausschnitt · ${Math.round(k.x)} % / ${Math.round(k.y)} % · ${text("richtung")}`) : typ === "video" ? `${text("serie")} · ${text("auswahl")} · ${text("tempo")}` : `/media/${q("ordner").value}`;
     q("medienvorschau").hidden = typ === "kamera";
@@ -511,8 +643,9 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
       const erster = typ === "kalender" ? q("erster").value : kalender?.querySelector(".erster").value || "12-01";
       url = `verwaltung/themen/${offen}/mini.jpg?` + new URLSearchParams({typ, ordner, erster, tage: q("tage").value});
     }
-    if (url === miniURL) return;
+    if (url === miniURL) { medienZeichnen(); return; }
     miniURL = url;
+    miniBereit = false;
     clearTimeout(miniTimer);
     mini.hidden = true;
     q("medienbild").hidden = true;
@@ -522,15 +655,11 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
     if (url) miniTimer = setTimeout(() => { if (z.isConnected && miniURL === url) mini.src = url; }, 250);
   }
   mini.onload = () => {
-    mini.hidden = false;
-    const bild = q("medienbild");
-    bild.width = mini.naturalWidth;
-    bild.height = mini.naturalHeight;
-    bild.getContext("2d").drawImage(mini, 0, 0);
-    bild.hidden = false;
-    q("medienhinweis").hidden = true;
+    miniBereit = true;
+    medienZeichnen();
   };
   mini.onerror = () => {
+    miniBereit = false;
     mini.hidden = q("medienbild").hidden = true;
     q("medienhinweis").hidden = false;
     q("medienhinweis").textContent = "Kein Vorschaubild verfügbar.";
@@ -538,6 +667,7 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
   z.kameraMini = canvas;
   z.kameraInfo = zusammenfassung;
   const kamera = kameraEditor(z, e, z.querySelector(".ablaufinhalt"));
+  z.vorschauZeichnen = () => { if (q("typ").value === "kamera") kamera.stoppen(); else medienZeichnen(); };
   const zeigen = () => {
     const typ = z.querySelector(".typ").value, video = typ === "video";
     const ziel = video ? q("vid") : q("ablaufinhalt");
@@ -563,16 +693,25 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
     schnitt.value = 2 * Math.round(anteil * beschnitt / 2);
     zeigen();
   };
-  z.querySelector(".typ").onchange = zeigen;
+  z.querySelector(".typ").onchange = () => { zeigen(); vorschauAuswahlAktualisieren(); };
   z.querySelector(".ansicht").onchange = zeigen;
   schnitt.oninput = () => { anteil = beschnitt ? Number(schnitt.value) / beschnitt : 0.5; zeigen(); };
   z.querySelector(".auswahl").onchange = zeigen;
   z.querySelector(".tage").onchange = zeigen;
   $("ablauf").append(z);
   zeigen();
-  z.addEventListener("input", () => { for (const karte of $("ablauf").children) karte.kameraInfo(); });
+  z.addEventListener("input", () => { vorschauKarte = z; vorschauAuswahlAktualisieren(); for (const karte of $("ablauf").children) karte.kameraInfo(); });
   z.ontoggle = () => { kamera.stoppen(); };
+  z.querySelector(".ablaufkopf").onclick = () => vorschauWaehlen(z);
+  z.querySelector("[data-tv-vorschau]").onclick = () => {
+    vorschauKarte = z;
+    $("themenbereich").open = true;
+    vorschauAuswahlAktualisieren();
+    vorschauAnfordern();
+    $("vorschau").scrollIntoView({behavior: "smooth", block: "center"});
+  };
   ablaufNummern();
+  return z;
 }
 
 function ablaufLesen() {
@@ -593,7 +732,7 @@ function ablaufLesen() {
   });
 }
 
-$("ablaufplus").onclick = () => { ablaufZeile(undefined, true); markieren(); };
+$("ablaufplus").onclick = () => { vorschauWaehlen(ablaufZeile(undefined, true)); markieren(); };
 $("ablaufzu").onclick = () => { for (const z of $("ablauf").children) z.open = false; };
 $("ablaufauf").onclick = () => { for (const z of $("ablauf").children) z.open = true; };
 $("ablauf").onclick = ev => {
@@ -756,10 +895,80 @@ for (const seite of ["oben", "unten"]) {
 
 const werteLesen = seite => [...$(seite).children]
   .map(z => [z.querySelector(".n").value.trim(), z.querySelector(".e").value.trim()]).filter(w => w[1]);
+function hintergrundZeichnen(ctx, w, h) {
+  if (editorHintergrund.complete && editorHintergrund.naturalWidth) {
+    const bild = editorHintergrund, oben = Number($("hoehe_oben").value) || 0;
+    ctx.drawImage(bild, 0, bild.naturalHeight * oben / 2160, bild.naturalWidth,
+                  bild.naturalHeight * (2160 - beschnitt) / 2160, 0, 0, w, h);
+  } else {
+    const farbe = ctx.createLinearGradient(0, 0, 0, h);
+    farbe.addColorStop(0, "#121212"); farbe.addColorStop(1, "#2b2b2b");
+    ctx.fillStyle = farbe; ctx.fillRect(0, 0, w, h);
+  }
+}
+function vorschauAuswahlAktualisieren() {
+  const karten = [...$("ablauf").children], auswahl = $("vorschauauswahl");
+  if (!karten.includes(vorschauKarte)) vorschauKarte = karten[0] || null;
+  auswahl.replaceChildren();
+  if (!karten.length) auswahl.add(new Option("Automatisches Kamerabild", "0"));
+  karten.forEach((karte, i) => auswahl.add(new Option(`${i + 1} · ${ABLAUFTYPEN[karte.querySelector(".typ").value]}`, String(i))));
+  auswahl.value = String(Math.max(0, karten.indexOf(vorschauKarte)));
+}
+function vorschauWaehlen(karte) {
+  if (vorschauKarte !== karte) {
+    vorschauKarte = karte;
+    vorschauAuswahlAktualisieren();
+  }
+  vorschauAnfordern();
+}
+$("vorschauauswahl").onchange = () => vorschauWaehlen($("ablauf").children[Number($("vorschauauswahl").value)]);
+$("themenbereich").ontoggle = () => vorschauAnfordern();
+function vorschauAnfordern() {
+  clearTimeout(vorschauTimer);
+  const generation = ++vorschauGeneration;
+  if (!offen || !$("themenbereich").open || !hoehenGueltig()) return;
+  vorschauTimer = setTimeout(() => vorschauAbrufen(generation), 650);
+}
+async function vorschauAbrufen(generation) {
+  if (generation !== vorschauGeneration || !offen || !$("themenbereich").open) return;
+  if (vorschauLaeuft) { vorschauNachholen = true; return; }
+  vorschauLaeuft = true;
+  const id = offen;
+  melden("vorschauhinweis", "Vorschau wird aktualisiert …");
+  try {
+    const element = Math.max(0, [...$("ablauf").children].indexOf(vorschauKarte));
+    const antwort = await fetch(`verwaltung/themen/${id}/vorschau.jpg`, {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({
+        element, ablauf: ablaufLesen(), hoehe_oben: Number($("hoehe_oben").value), hoehe_unten: Number($("hoehe_unten").value),
+        oben: werteLesen("oben"), unten: werteLesen("unten"), balken: $("balken").checked})
+    });
+    if (!antwort.ok) {
+      const fehler = await antwort.json().catch(() => ({}));
+      throw new Error(fehler.fehler || "Vorschau derzeit nicht verfügbar");
+    }
+    const bild = await antwort.blob();
+    if (generation !== vorschauGeneration || offen !== id) return;
+    if (vorschauURL) URL.revokeObjectURL(vorschauURL);
+    vorschauURL = URL.createObjectURL(bild);
+    $("vorschau").src = vorschauURL;
+    melden("vorschauhinweis", `Aktuelle Einstellungen · ${$("vorschauauswahl").selectedOptions[0]?.textContent || "Kamerabild"}`);
+  } catch (f) {
+    if (generation === vorschauGeneration && offen === id) melden("vorschauhinweis", f.message, true);
+  } finally {
+    vorschauLaeuft = false;
+    if (vorschauNachholen) { vorschauNachholen = false; vorschauAnfordern(); }
+  }
+}
 const vorschauNeu = () => {
   hintergrundStand = Date.now();
-  $("vorschau").src = `verwaltung/themen/${offen}/vorschau.jpg?t=${Date.now()}`;
+  const bild = new Image();
+  editorHintergrund = bild;
+  bild.onload = () => {
+    if (editorHintergrund === bild) for (const z of $("ablauf").children) z.vorschauZeichnen();
+  };
+  bild.src = `verwaltung/themen/${offen}/mini.jpg?t=${hintergrundStand}`;
   for (const z of $("ablauf").children) z.kameraInfo();
+  vorschauAuswahlAktualisieren(); vorschauAnfordern();
 };
 
 function lageZeigen(t) {
@@ -773,6 +982,9 @@ function oeffnen(id) {
   const t = liste.themen.find(x => x.id === id);
   if (!t) return;
   offen = id;
+  vorschauKarte = null;
+  $("themenbereich").open = true;
+  $("vorschau").removeAttribute("src");
   $("editor").hidden = false;
   $("ename").value = t.name;
   for (const seite of ["oben", "unten"]) {
@@ -796,18 +1008,24 @@ function oeffnen(id) {
   $("radioliste").innerHTML = ""; $("radiosuche").value = "";
   melden("rhinweis", "Senderverzeichnis radio-browser.info");
   probe(null); radioZeigen(); lautZeigen();
-  grenzenZeigen(); lageZeigen(t); vorschauNeu(); markieren(false); melden("emeldung", "");
+  grenzenZeigen(); lageZeigen(t); historieNeu(); vorschauNeu(); melden("emeldung", "");
   $("datei").value = "";
   $("editor").scrollIntoView({behavior: "smooth", block: "start"});
 }
 
 function schliessen(ohneFrage) {
   if (ohneFrage !== true && !verwerfen()) return;
+  clearTimeout(historieTimer); clearTimeout(vorschauTimer); ++vorschauGeneration;
   probe(null); markieren(false); offen = null; $("editor").hidden = true;
+  if (vorschauURL) { URL.revokeObjectURL(vorschauURL); vorschauURL = null; }
 }
 $("schliessen").onclick = schliessen;
 
-$("speichern").onclick = async () => {
+async function themaSpeichern() {
+  if (speichert || !offen || !hoehenGueltig() || !kanalnummerGueltig()) return;
+  historieEintragen();
+  const id = offen, versand = JSON.stringify(editorZustand());
+  speichert = true; speicherKnopfStatus();
   try {
     const nr = $("kanalnummer").valueAsNumber;
     const bisher = liste.themen.find(t => t.id === offen)?.kanalnummer;
@@ -818,13 +1036,22 @@ $("speichern").onclick = async () => {
                                               ablauf: ablaufLesen(), ueberblendung_s: Number($("ueberblendung").value),
                                               balken: $("balken").checked, eigener_kanal: $("eigenerkanal").checked,
                                               kanalnummer: $("eigenerkanal").checked && $("kanalnummer").value !== "" && nr !== bisher ? nr : null});
-    markieren(false);
-    melden("emeldung", "gespeichert");
     await themenLaden();
-    $("kanalnummer").value = liste.themen.find(t => t.id === offen)?.kanalnummer ?? "";
+    if (offen !== id) return;
+    const gespeichertNeu = JSON.parse(versand);
+    gespeichertNeu.kanalnummer = String(liste.themen.find(t => t.id === id)?.kanalnummer ?? "");
+    if (JSON.stringify(editorZustand()) === versand) {
+      $("kanalnummer").value = gespeichertNeu.kanalnummer;
+      historie[historiePos] = JSON.stringify(editorZustand());
+    }
+    gespeichert = JSON.stringify(gespeichertNeu);
+    geaendert = JSON.stringify(editorZustand()) !== gespeichert;
+    melden("emeldung", geaendert ? "weitere Änderungen nicht gespeichert" : "gespeichert");
     kanalZeigen(); vorschauNeu(); stand();
   } catch (f) { melden("emeldung", f.message, true); }
-};
+  finally { speichert = false; speicherKnopfStatus(); }
+}
+$("editor").addEventListener("click", ev => { if (ev.target.closest("[data-speichern]")) themaSpeichern(); });
 
 $("lage").onchange = async () => {
   try {

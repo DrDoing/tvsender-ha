@@ -48,6 +48,37 @@ class ZoomTest(unittest.TestCase):
         self.assertEqual(v.getpixel((0, 0)), (0, 0, 0))
         self.assertEqual(v.getpixel((1920, 0)), (0, 128, 0))
 
+    def test_transparenter_verlauf(self):
+        quelle = Image.new("RGB", (7680, 600), "blue")
+        hintergrund = Image.new("RGB", (3840, 300), "red")
+        e = dict(form="frei", breite=7680, hoehe=200, y=0, effekt="transparent", richtung="aus")
+        mitte = kamera.vorschau(quelle, e, 300, hintergrund)
+        self.assertEqual(mitte.getpixel((0, 0)), (0, 0, 255))
+        self.assertEqual(mitte.getpixel((0, 299)), (255, 0, 0))
+        r, _, b = mitte.getpixel((0, 86))
+        self.assertGreater(r, 0)
+        self.assertGreater(b, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            pfad = Path(tmp) / "panorama.png"
+            quelle.save(pfad)
+            p = Mock(mh=300)
+            p.szene.kameradatei.return_value = (pfad, 1)
+            p.nv12_aus.return_value = kamera.nv12(hintergrund)
+            k = kamera.Kamera(p, e)
+            k.starten()
+            try:
+                self.assertTrue(k._bereit.wait(5))
+                bild = k.mitte({}).reshape(450, 3840)
+                basis = kamera.nv12(hintergrund).reshape(450, 3840)
+                blau = kamera.nv12(Image.new("RGB", (3840, 300), "blue")).reshape(450, 3840)
+                np.testing.assert_array_equal(bild[150:300], basis[150:300])
+                np.testing.assert_array_equal(bild[:70], blau[:70])
+                np.testing.assert_array_equal(bild[375:], basis[375:])
+            finally:
+                k.beenden()
+                k.warten(2)
+        self.assertEqual(themen._ablauf([dict(e, typ="kamera")])[0]["effekt"], "transparent")
+
     def test_zoom_mit_schwenk(self):
         with tempfile.TemporaryDirectory() as tmp:
             pfad = Path(tmp) / "panorama.png"

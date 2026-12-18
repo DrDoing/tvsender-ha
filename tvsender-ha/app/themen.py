@@ -351,7 +351,7 @@ def _ablauf(liste, beschnitt=600) -> list:
                 effekt = e.get("effekt", "ausblenden")
                 breite = int(e.get("breite", 3840))
                 hoehe = int(e.get("hoehe", 1560))
-                if (form not in ("proportional", "frei") or effekt not in ("ausblenden", "spiegel", "schwarz", "dehnen")
+                if (form not in ("proportional", "frei") or effekt not in ("ausblenden", "transparent", "spiegel", "schwarz", "dehnen")
                         or not 960 <= breite <= 65536 or not 4 <= hoehe <= 65536):
                     raise ThemenFehler(f"Ablauf, Element {nr}: Ungültige Ausschnittgröße oder Darstellung")
                 weg = int(e.get("weg", 400))

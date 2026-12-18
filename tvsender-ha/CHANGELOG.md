@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0 – Bedienung und Vorschau
+
+- Kamera-Darstellung „Zum Hintergrund ausblenden (transparent)“ lässt das Themenbild am unteren Rand und außerhalb des freien Ausschnitts durchscheinen. Der bisherige schwarze Verlauf bleibt auswählbar.
+- Die Themenkonfiguration lässt sich zusammenklappen. Eine feste Speicherleiste und Speicherknöpfe an den Ablaufkarten erlauben das Speichern von jeder Position; Rückgängig und Wiederholen arbeiten mit dem Änderungsverlauf des geöffneten Editors.
+- Die Live-Vorschau zeigt das ausgewählte Ablauf-Element mit aktuellen Entwurfseinstellungen. Die Video-Beispielvorschau reagiert direkt auf Ansicht und Beschnitt.
+
 ## 0.16.0 – Themeneditor in Studio-Ansicht und Kanalnummern
 
 - Ablauf-Elemente als aufklappbare Karten mit Elementtyp, Dauer bzw. Videoanzahl, Position und kleiner Medienvorschau. Einzelne Einstellungen sind nach Quelle, Bildausschnitt und Wiedergabe gruppiert. Kameravorschau und Einstellungen stehen bei breiten Fenstern nebeneinander.

@@ -209,6 +209,12 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                 sender.themen_aktualisieren()
                 return self._json({"id": tid})
             treffer = THEMA.match(pfad)
+            if treffer and treffer.group(2) == "vorschau.jpg":
+                bild = verwaltung.vorschau(treffer.group(1), _json_lesen(koerper))
+                try:
+                    return self._antwort(bild, "image/jpeg")
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    return
             if not treffer or treffer.group(2) in ("vorschau.jpg", "mini.jpg"):
                 return self.send_error(404)
             tid, aktion = treffer.groups()

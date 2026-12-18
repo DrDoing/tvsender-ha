@@ -46,6 +46,29 @@ class LayoutTest(unittest.TestCase):
             ffmpeg.assert_not_called()
         self.assertIsNone(verw.ablauf_mini("standard", {"typ": "fotos", "ordner": "../privat"}))
 
+    def test_vorschau_ungespeicherter_videoausschnitt(self):
+        hintergrund = self.root / "hintergrund.png"
+        Image.new("RGB", (640, 360), "green").save(hintergrund)
+        bild = Image.new("RGB", (320, 180), "red")
+        bild.paste("blue", (0, 90, 320, 180))
+        puffer = io.BytesIO()
+        bild.save(puffer, "PNG")
+        verw = verwaltung.Verwaltung(Mock(), self.root, Mock(), Mock())
+        thema = {"hintergrund_pfad": hintergrund, "ablauf": [{"typ": "vollbild"}], "balken": False}
+        verw.themen.holen.side_effect = lambda _: dict(thema)
+        entwurf = dict(element=1, hoehe_oben=300, hoehe_unten=300, balken=False, ablauf=[
+            {"typ": "vollbild"}, {"typ": "video", "ansicht": "nativ", "schnitt_oben": 0}])
+        with patch.object(verw, "ablauf_mini", return_value=puffer.getvalue()):
+            a = Image.open(io.BytesIO(verw.vorschau("standard", entwurf)))
+            entwurf["ablauf"][1]["schnitt_oben"] = 600
+            b = Image.open(io.BytesIO(verw.vorschau("standard", entwurf)))
+            self.assertGreater(a.getpixel((480, 270))[0], 200)
+            self.assertGreater(b.getpixel((480, 270))[2], 200)
+            entwurf["ablauf"][1]["ansicht"] = "ganz"
+            c = Image.open(io.BytesIO(verw.vorschau("standard", entwurf)))
+            self.assertGreater(c.getpixel((8, 270))[1], 100)
+        self.assertEqual(thema["ablauf"], [{"typ": "vollbild"}])
+
     def test_speichern(self):
         t = themen.Themen(self.root, self.root)
         tid = t.aktiv()["id"]

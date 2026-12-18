@@ -58,6 +58,18 @@ def streifen_fuer(quelle, element, hoehe):
         bild = bild.resize((breite, ziel_h), Image.Resampling.LANCZOS)
     if bild.mode != "RGB":
         bild = bild.convert("RGB")
+    if effekt == "transparent" and element.get("form") == "frei":
+        # Die Maske bleibt unabhängig von der horizontalen Fahrt.
+        aus = Image.new("RGBA", (breite, hoehe))
+        aus.paste(bild)
+        start = round(ziel_h * 0.72)
+        alpha = Image.new("L", (1, hoehe))
+        alpha.paste(255, (0, 0, 1, start))
+        if ziel_h > start:
+            alpha.paste(Image.linear_gradient("L").transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                        .resize((1, ziel_h - start)), (0, start))
+        aus.putalpha(alpha.resize(aus.size, Image.Resampling.NEAREST))
+        return aus, ziel_w
     rest = hoehe - ziel_h
     if rest:
         aus = Image.new("RGB", (breite, hoehe))
@@ -77,14 +89,15 @@ def streifen_fuer(quelle, element, hoehe):
     return bild, ziel_w
 
 
-def vorschau(quelle, element, hoehe):
+def vorschau(quelle, element, hoehe, hintergrund=None):
     daten = streifen_fuer(quelle, element, hoehe)
     if daten is None:
         return None
     bild, w = daten
     x = bild.width - w if element.get("richtung") == "links" else 0
-    aus = Image.new("RGB", (BREITE, hoehe))
-    aus.paste(bild.crop((x, 0, x + w, hoehe)), ((BREITE - w) // 2, 0))
+    aus = hintergrund.copy() if bild.mode == "RGBA" and hintergrund is not None else Image.new("RGB", (BREITE, hoehe))
+    ausschnitt = bild.crop((x, 0, x + w, hoehe))
+    aus.paste(ausschnitt, ((BREITE - w) // 2, 0), ausschnitt.getchannel("A") if bild.mode == "RGBA" else None)
     return aus
 
 
@@ -114,6 +127,7 @@ class Kamera(Stand):
         self._streifen = None
         self._aus = None
         self._breite = None
+        self._alpha_basis = self._alpha_maske = None
 
     def starten(self):
         super().starten()
@@ -143,6 +157,12 @@ class Kamera(Stand):
                             return
                         bild, breite = daten
                         del daten
+                        alpha = None
+                        if bild.mode == "RGBA":
+                            a = np.asarray(bild.getchannel("A").crop((0, 0, 1, self.hoehe)), dtype=np.uint16).ravel()
+                            a = (a * 256 + 127) // 255
+                            alpha = np.concatenate((a, (a[::2] + a[1::2] + 1) // 2))
+                            bild = bild.convert("RGB")
                         # Bei starkem Zoom und langem Weg kann der vorbereitete Streifen
                         # deutlich breiter als das Panorama sein. RGB-Arbeitsspeicher begrenzen.
                         if bild.width <= 7680:
@@ -158,7 +178,7 @@ class Kamera(Stand):
                         del bild
                         if self._ende.is_set():
                             return
-                        self._streifen = (streifen, stand, breite)
+                        self._streifen = (streifen, stand, breite, alpha)
                         del streifen
                     else:
                         self._streifen = None
@@ -177,25 +197,44 @@ class Kamera(Stand):
             self.bewegt = False
             self.stand = None
             return super().mitte(thema, schritte)
-        streifen, self.stand, breite = aktuell
+        streifen, self.stand, breite, alpha = aktuell
         weg = streifen.shape[1] - breite
         self.bewegt = bool(weg)
-        if not weg and breite == BREITE:
+        if alpha is None and not weg and breite == BREITE:
             return streifen.ravel()
         if self._aus is None or self._breite != breite:
             self._breite = breite
             self._aus = np.empty((self.hoehe * 3 // 2, BREITE), np.uint8)
             self._aus[:self.hoehe] = 16
             self._aus[self.hoehe:] = 128
+            self._alpha_basis = self._alpha_maske = None
         x = position(time.monotonic() - self.seit, self.dauer, weg, self.links,
                      self.element.get("bewegung", "sanft") == "sanft")
         rand = (BREITE - breite) // 2
-        self._aus[:, rand:rand + breite] = streifen[:, x:x + breite]
+        ausschnitt = streifen[:, x:x + breite]
+        ziel = self._aus[:, rand:rand + breite]
+        if alpha is None:
+            ziel[:] = ausschnitt
+        else:
+            basis = self.programm.nv12_aus(self.programm.szene.mitte(thema, "hintergrund"))
+            hintergrund = basis.reshape(self._aus.shape)
+            # Unveränderte Hintergrundflächen bleiben im Ausgabepuffer stehen.
+            if self._alpha_basis is not basis or self._alpha_maske is not alpha:
+                self._aus[:] = hintergrund
+                self._alpha_basis, self._alpha_maske = basis, alpha
+            voll = alpha == 256
+            ziel[voll] = ausschnitt[voll]
+            weich = (alpha > 0) & (alpha < 256)
+            gewicht = alpha[weich, None]
+            basis_teil = hintergrund[:, rand:rand + breite]
+            ziel[weich] = ((ausschnitt[weich].astype(np.uint16) * gewicht +
+                            basis_teil[weich].astype(np.uint16) * (256 - gewicht) + 128) >> 8).astype(np.uint8)
         return self._aus.ravel()
 
     def beenden(self):
         self._ende.set()
         self._aus = self._streifen = None
+        self._alpha_basis = self._alpha_maske = None
 
     def warten(self, sekunden):
         if self._faden:

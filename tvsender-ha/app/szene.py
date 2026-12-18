@@ -140,27 +140,28 @@ class Szene:
         self._hintergrund_laden(thema.get("hintergrund_pfad"))
         return self._hintergrund
 
-    def zeichnen(self, jetzt: datetime, thema: dict, werte, art: str = "kamera") -> Image.Image:
+    def zeichnen(self, jetzt: datetime, thema: dict, werte, art: str = "kamera", mitte=None, info=None) -> Image.Image:
         """Ganzes Bild (fuer die Vorschau der Verwaltung)."""
         bild = Image.new("RGB", GROESSE)
         self.layout(thema.get("hoehe_oben", BALKEN), thema.get("hoehe_unten", BALKEN))
         stand = None
-        mitte = None
         element = (thema.get("ablauf") or [{"typ": "kamera"}])[0]
-        if art == "kamera" and element["typ"] == "kamera" and element.get("ansicht") != "panorama":
+        if mitte is None and art == "kamera" and element["typ"] == "kamera" and element.get("ansicht") != "panorama":
             from .kamera import vorschau
             pfad, stand = self.kameradatei()
             if stand is not None:
                 try:
                     with Image.open(pfad) as quelle:
-                        mitte = vorschau(quelle, element, self.mh)
+                        hintergrund = self.mitte(thema, "hintergrund")[1] if element.get("effekt") == "transparent" else None
+                        mitte = vorschau(quelle, element, self.mh, hintergrund)
                 except OSError:
                     pass
         if mitte is None:
             _, mitte = self.mitte(thema, art)
         bild.paste(mitte, (0, self.oben))
         if self.oben + self.unten:
-            info = self.kamerainfo(stand or self._kamera_schluessel) if element["typ"] == "kamera" else ""
+            if info is None:
+                info = self.kamerainfo(stand or self._kamera_schluessel) if element["typ"] == "kamera" else ""
             if thema.get("balken", True):
                 _, balken = self.balken(jetzt, thema, werte, info)
             else:
