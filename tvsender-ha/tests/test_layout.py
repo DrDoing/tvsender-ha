@@ -1,5 +1,6 @@
 """Drei Bildbereiche, Metadaten und 30-auf-25-Wiedergabe."""
 import tempfile
+import io
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -8,7 +9,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image
 
-from app import mischer, quelle, szene, themen
+from app import mischer, quelle, szene, themen, verwaltung
 
 
 class LayoutTest(unittest.TestCase):
@@ -21,6 +22,29 @@ class LayoutTest(unittest.TestCase):
         self.addCleanup(self.p.beenden)
         self.jetzt = datetime(2000, 1, 2, 12, 34, 56)
         self.v = quelle.Video(Path("2000-01-02_demo-test.mp4"), "demo-test", self.jetzt, 31, "3840x2160p30")
+
+    def test_ablauf_miniatur(self):
+        hintergrund = self.root / "hintergrund.jpg"
+        Image.new("RGB", (640, 360), "navy").save(hintergrund)
+        verw = verwaltung.Verwaltung(Mock(), self.root, Mock(), Mock())
+        verw.themen.holen.return_value = {"hintergrund_pfad": hintergrund}
+        daten = verw.ablauf_mini("standard", {"typ": "vollbild"})
+        with Image.open(io.BytesIO(daten)) as bild:
+            self.assertEqual(bild.size, (320, 180))
+
+        video = self.root / "demo-test.mp4"
+        video.touch()
+        poster = self.root / ".thumbs" / "poster" / f"{video.stem}-{int(video.stat().st_mtime)}.jpg"
+        poster.parent.mkdir(parents=True)
+        Image.new("RGB", (640, 360), "red").save(poster)
+        quelle_video = quelle.Video(video, "demo-test", self.jetzt, 31, "3840x2160p30")
+        with patch.object(quelle, "fuer_ablauf", return_value=[quelle_video]), \
+             patch.object(verwaltung.subprocess, "run") as ffmpeg:
+            daten = verw.ablauf_mini("standard", {"typ": "video", "serie": "demo-test"})
+            with Image.open(io.BytesIO(daten)) as bild:
+                self.assertEqual(bild.size, (320, 180))
+            ffmpeg.assert_not_called()
+        self.assertIsNone(verw.ablauf_mini("standard", {"typ": "fotos", "ordner": "../privat"}))
 
     def test_speichern(self):
         t = themen.Themen(self.root, self.root)

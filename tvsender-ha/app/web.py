@@ -35,7 +35,7 @@ HASSIO_NETZ = ipaddress.ip_network("172.30.32.0/23")
 VERWALTUNG = "/verwaltung/"
 # Steuerung fuer Automationen (rest_command aus HA); wie die Verwaltung nur aus dem HA-Netz
 STEUERUNG = "/steuerung/"
-THEMA = re.compile(r"^/verwaltung/themen/([a-z0-9_-]{1,40})(?:/(hintergrund|aktiv|loeschen|vorschau\.jpg))?$")
+THEMA = re.compile(r"^/verwaltung/themen/([a-z0-9_-]{1,40})(?:/(hintergrund|aktiv|loeschen|vorschau\.jpg|mini\.jpg))?$")
 # HA-Ingress nimmt ohnehin nicht mehr an; die Seite verkleinert grosse Bilder vor dem Hochladen.
 KOERPER_MAX = 16 * 1024 * 1024
 
@@ -179,12 +179,23 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
             themen = verwaltung.themen
             if koerper is None:
                 if pfad == VERWALTUNG + "themen":
-                    return self._json(themen.liste())
+                    daten = themen.liste()
+                    nummern = sender.themen_nummern()
+                    for thema in daten["themen"]:
+                        thema["kanalnummer"] = nummern.get(thema["id"])
+                        thema["kanalkennung"] = f"thema-{thema['id']}"
+                    return self._json(daten)
                 if pfad == VERWALTUNG + "entitaeten":
                     return self._json(verwaltung.entitaeten())
                 if pfad == VERWALTUNG + "themen/serien":
                     return self._json(verwaltung.serien())
                 treffer = THEMA.match(pfad)
+                if treffer and treffer.group(2) == "mini.jpg":
+                    mini = verwaltung.ablauf_mini(treffer.group(1), getattr(self, "_abfrage", {}))
+                    try:
+                        return self._antwort(mini or b"", "image/jpeg", 200 if mini else 404)
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                        return
                 if treffer and treffer.group(2) == "vorschau.jpg":
                     vorschau = verwaltung.vorschau(treffer.group(1))
                     try:
@@ -198,7 +209,7 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                 sender.themen_aktualisieren()
                 return self._json({"id": tid})
             treffer = THEMA.match(pfad)
-            if not treffer or treffer.group(2) == "vorschau.jpg":
+            if not treffer or treffer.group(2) in ("vorschau.jpg", "mini.jpg"):
                 return self.send_error(404)
             tid, aktion = treffer.groups()
             if aktion == "hintergrund":
@@ -208,7 +219,7 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
             elif aktion == "loeschen":
                 themen.loeschen(tid)
             else:
-                themen.aendern(tid, _json_lesen(koerper))
+                sender.thema_aendern(tid, _json_lesen(koerper))
             sender.themen_aktualisieren()  # "eigener_kanal" an oder aus, Thema geloescht
             self._json({"ok": True})
 

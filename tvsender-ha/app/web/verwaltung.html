@@ -58,6 +58,130 @@
   .kamresultat { display: block; width: min(100%, 640px); margin: 8px 0; background: black; }
   .kamrahmen:after { pointer-events: none; content: "+"; position: absolute; inset: 0; display: grid; place-items: center; color: white; font-size: 24px; text-shadow: 0 0 3px black; }
   .kaminfo { margin: 6px 0; color: var(--leise); }
+
+  /* Ablauf: Studio-Karten mit kompaktem Kopf und getrennten Einstellbereichen. */
+  #ablauf { gap: 10px; }
+  #ablauf [hidden] { display: none !important; }
+  .ablauf { --typfarbe: #dfb46b; background: #222a34; border: 1px solid #414c59; border-left: 4px solid var(--typfarbe); border-radius: 9px; overflow: hidden; }
+  .ablauf[data-typ=kamera] { --typfarbe: #68bfce; }
+  .ablauf[data-typ=video], .ablauf[data-typ=tagesvideo] { --typfarbe: #b8a2f6; }
+  .ablauf[data-typ=kalender], .ablauf[data-typ=fotos] { --typfarbe: #89c998; }
+  .ablauf[open] { border-top-color: #66788a; border-right-color: #66788a; border-bottom-color: #66788a; }
+  .ablaufkopf { display: grid; grid-template-columns: 2em 104px minmax(0, 1fr) auto 1em; align-items: center; gap: 12px; padding: 10px 12px; cursor: pointer; list-style: none; }
+  .ablaufkopf::-webkit-details-marker { display: none; }
+  .ablaufkopf:focus-visible, #ablauf button:focus-visible, #ablauf input:focus-visible, #ablauf select:focus-visible { outline: 2px solid #72b6ff; outline-offset: 2px; }
+  .ablaufnummer, .ablaufinfo { color: var(--leise); font-size: 12px; }
+  .ablauftitel { display: block; color: var(--text); font-weight: 650; }
+  .ablauftitel::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--typfarbe); margin-right: 7px; }
+  .ablaufdauer { background: #17212b; border: 1px solid #465565; border-radius: 6px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+  .ablaufpfeil { color: var(--leise); font-size: 18px; transition: transform .15s; }
+  .ablauf[open] .ablaufpfeil { transform: rotate(180deg); }
+  .ablaufmini { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; background: #121b24; border-radius: 5px; overflow: hidden; color: var(--typfarbe); font-size: 22px; }
+  .ablaufmini img, .ablaufmini canvas { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+  .ablaufinhalt { background: #1e252e; border-top: 1px solid #3c4653; padding: 14px; }
+  .ablaufleiste { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
+  .ablaufleiste .feld { min-width: 130px; }
+  .ablaufaktionen { display: flex; gap: 5px; margin-left: auto; }
+  .ablaufaktionen button[data-z=weg] { color: #ffb0ac; background: #31282e; border-color: #67464b; }
+  .ablauf .feld, .kameraeditor label { display: grid; gap: 4px; color: #b5c3d2; font-size: 12px; min-width: 0; }
+  #ablauf select, #ablauf input:not([type=range]) { box-sizing: border-box; background: #131b23; border: 1px solid #485666; color: var(--text); border-radius: 6px; padding: 7px 9px; font: 14px/1.4 system-ui, sans-serif; min-height: 36px; width: 100%; min-width: 0; }
+  #ablauf input[type=range] { width: 100%; min-width: 0; padding: 0; accent-color: #72b6ff; margin: 0; }
+  .ablaufgruppe { background: #202a36; border: 1px solid #364451; padding: 12px; border-radius: 8px; min-width: 0; }
+  .ablaufgruppe h4 { margin: 0 0 9px; font-size: 13px; color: #c0ccda; }
+  .ablauffelder { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; align-items: end; }
+  .ablaufgruppen { display: grid; gap: 12px; }
+  .ablaufstudio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; align-items: start; }
+  .ablaufstudio .ablaufgruppe { min-width: 0; }
+  .ablaufstudio .kamoptionen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; align-items: end; }
+  .ablaufstudio .kamoptionen output { color: var(--text); }
+  .ablaufstudio .kamfoto { margin: 8px 0; }
+  .ablaufstudio .kamfoto img { width: 100%; height: auto; }
+  .ablaufstudio .kamresultat { width: 100%; }
+  .ablaufstudio .freiereihe { grid-column: 1/-1; }
+  .ablaufstudio .freieform { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px; margin: 8px 0; }
+  .ablaufstudio .kamera-vorschau { min-width: 0; }
+  .ablaufstudio .kamera-vorschau .kamoptionen { margin: 9px 0; }
+  .ablaufstudio .kamera-vorschau button { grid-column: 1/-1; justify-self: start; }
+  .ablaufstudio .kamera-vorschau .kaminfo { font-size: 12px; }
+  .ablauf .kameramodus { margin-bottom: 10px; max-width: 290px; }
+  .ablauf .kameraeditor { max-width: none; padding: 0; }
+  .ablaufwerkzeuge { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .ablaufwerkzeuge .leise { margin-right: auto; }
+  #ablauf .ausschnitt { display: grid; gap: 5px; margin-top: 10px; }
+  .ablaufgruppe .schnitttext { color: var(--leise); font-size: 12px; }
+  .medienvorschau { margin-top: 12px; }
+  .vid .medienvorschau { margin-top: 0; }
+  .medienbild { display: block; width: min(100%, 480px); background: #111820; border-radius: 6px; }
+  .medienhinweis { color: var(--leise); font-size: 12px; }
+  /* Themenkonfiguration: Bild, Kanal, Radio und Anzeigewerte. */
+  #editor [hidden] { display: none !important; }
+  #editor .themenleiste { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  #editor .themenname { flex: 1 1 260px; max-width: 430px; }
+  #editor .themenname input { font-size: 17px; font-weight: 650; }
+  #editor .feld { display: grid; gap: 5px; font-size: 12px; color: #b5c3d2; min-width: 0; }
+  #editor .themenkonfiguration { display: grid; gap: 12px; margin-bottom: 18px; }
+  .themenstudio { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 12px; align-items: start; }
+  .themengruppe { display: grid; gap: 12px; min-width: 0; }
+  .themenkarte { --typfarbe: #dfb46b; background: #222a34; border: 1px solid #414c59; border-left: 4px solid var(--typfarbe); border-radius: 9px; overflow: hidden; min-width: 0; }
+  .themenkarte.bildkarte, .themenkarte.kopfkarte { --typfarbe: #68bfce; }
+  .themenkarte.radiokarte { --typfarbe: #b8a2f6; }
+  .themenkarte.fusskarte { --typfarbe: #89c998; }
+  .themenkopf { display: flex; align-items: center; gap: 8px; padding: 11px 13px; list-style: none; font-weight: 650; cursor: pointer; }
+  .themenkopf::-webkit-details-marker { display: none; }
+  .themenkopf::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--typfarbe); flex: none; }
+  .themenkopf::after { content: "⌄"; font-size: 18px; color: var(--leise); margin-left: auto; }
+  .themenkarte[open] > .themenkopf::after { transform: rotate(180deg); }
+  .themeninhalt { background: #1e252e; border-top: 1px solid #3c4653; padding: 13px; display: grid; gap: 12px; }
+  .themenkonfiguration .ablaufgruppe { display: grid; gap: 10px; }
+  .themenkonfiguration .ablaufgruppe h4 { margin: 0; }
+  .themenkonfiguration input:not([type=checkbox],[type=range]), #ename { min-width: 0; box-sizing: border-box; width: 100%; background: #131b23; border: 1px solid #485666; border-radius: 6px; padding: 7px 9px; color: var(--text); min-height: 36px; }
+  .themenkonfiguration input[type=checkbox], .themenkonfiguration input[type=range] { accent-color: #72b6ff; }
+  .themenkonfiguration input[type=range] { width: 100%; max-width: none; padding: 0; margin: 0; min-width: 0; }
+  .themenkonfiguration input[type=file]::file-selector-button { border: 1px solid #485666; border-radius: 5px; background: #2d3a4a; color: var(--text); padding: 4px 8px; margin-right: 7px; cursor: pointer; }
+  .themencheck { display: flex; align-items: start; gap: 8px; cursor: pointer; }
+  .themencheck input { margin-top: 3px; }
+  .themencheck small { display: block; color: var(--leise); }
+  #kanaloptionen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
+  #kanalkennung { overflow-wrap: anywhere; color: var(--text); background: #131b23; border: 1px solid #485666; border-radius: 6px; min-height: 36px; padding: 7px 9px; font-size: 13px; }
+  #kanalhinweis { grid-column: 1/-1; font-size: 12px; color: var(--leise); }
+  #editor .vorschaugruppe { display: grid; gap: 10px; }
+  #editor .vorschaugruppe h3 { margin: 0; color: var(--text); }
+  #editor #vorschau { max-width: none; object-fit: contain; }
+  .radiostatus { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #3b4b59; border-radius: 7px; background: #19232e; }
+  .radiosymbol { background: #2a3a4b; color: #c3b4f7; border-radius: 7px; width: 38px; height: 38px; display: grid; place-items: center; font-size: 20px; flex: none; }
+  #radioaktuell b { display: block; }
+  .radiosuche { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+  .radiolaut { display: grid; grid-template-columns: minmax(0, 1fr) 56px; gap: 8px; align-items: center; }
+  .radiolaut output { text-align: right; color: var(--text); font-weight: 650; }
+  #radioliste .sender { border: 1px solid #364451; border-radius: 7px; padding: 7px; background: #202a36; }
+  .bildaufteilung { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: center; }
+  #bildschema { display: grid; height: 112px; grid-template-rows: 300fr 1560fr 300fr; border: 1px solid #485666; border-radius: 7px; overflow: hidden; }
+  #bildschema > div { display: grid; place-items: center; text-align: center; font-size: 12px; min-height: 0; overflow: hidden; background: #354a5b; }
+  #bildschema > div:nth-child(2) { background: #202d3b; }
+  #bildschema[aria-hidden=true] { opacity: .45; }
+  .sensorgruppen { display: grid; gap: 12px; }
+  .sensorzeile, .sensorbeschriftung { display: grid; grid-template-columns: 2em minmax(0, 1.7fr) minmax(90px, 1fr) auto; gap: 6px; align-items: center; }
+  .sensorbeschriftung { color: var(--leise); font-size: 12px; }
+  .sensorzeile .wertnummer { font-size: 12px; text-align: center; color: var(--leise); }
+  .sensorzeile .wertaktionen { display: flex; gap: 4px; }
+  .sensorzeile .wertaktionen button { padding: 5px 8px; }
+  .sensorzeile button[data-z=weg] { color: #ffb0ac; background: #31282e; border-color: #67464b; }
+  .sensorfuss { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sensorvorschau { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sensorvorschau span { color: #cbd9e8; background: #18232e; border: 1px solid #3c4c5c; border-radius: 5px; padding: 4px 8px; font-size: 12px; overflow-wrap: anywhere; }
+  .themenkarte .zaehler { margin-left: auto; font-size: 12px; font-weight: 500; color: #dce5ef; background: #17212b; border: 1px solid #465565; border-radius: 5px; padding: 3px 7px; white-space: nowrap; }
+  .themenkopf .zaehler + span { margin-left: 0; }
+  #editor button:focus-visible, #editor input:focus-visible, #editor summary:focus-visible { outline: 2px solid #72b6ff; outline-offset: 2px; }
+  #editor #speichern:not(.wichtig) { background: #2473be; border-color: #5094da; }
+  @media (min-width: 1500px) { .sensorgruppen { grid-template-columns: 1fr 1fr; align-items: start; } }
+  @media (max-width: 790px) { .themenstudio, .bildaufteilung { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .sensorzeile, .sensorbeschriftung { grid-template-columns: minmax(0, 1fr) minmax(75px, .7fr) auto; gap: 4px; } .sensorzeile .wertnummer, .sensorbeschriftung > :first-child { display: none; } .sensorzeile .wertaktionen button { padding: 4px 6px; } }
+  @media (max-width: 790px) {
+    .ablaufstudio { grid-template-columns: 1fr; }
+    .ablaufkopf { grid-template-columns: 1.5em 75px minmax(0,1fr) auto 1em; gap: 7px; padding: 8px; }
+    .ablaufdauer { font-size: 11px; padding: 3px 5px; }
+  }
+  @media (max-width: 420px) { .ablaufkopf { grid-template-columns: 1.2em 54px minmax(0,1fr) auto 1em; } .ablaufinfo { overflow-wrap: anywhere; } }
 </style>
 </head>
 <body>
@@ -74,40 +198,66 @@
   <div id="themen"></div>
   <p><input id="neuname" placeholder="Name des neuen Themas"> <button id="neu">Neues Thema</button> <span id="tfehler" class="fehler"></span></p>
   <div id="editor" hidden>
-    <p><input id="ename" size="30" aria-label="Name"> <button id="speichern">Speichern</button> <button id="schliessen">Schließen</button>
-      <span id="emeldung" class="leise"></span></p>
-    <img id="vorschau" alt="Vorschau des Live-Bilds">
-    <h3>Hintergrund</h3>
-    <p><input type="file" id="datei" accept="image/*"> <span id="hhinweis" class="leise">wird auf 3840×2160 zugeschnitten</span></p>
-    <p id="lagezeile" hidden><span id="lagetext"></span> <input type="range" id="lage" min="0" max="100" step="1"></p>
-    <p><label><input type="checkbox" id="balken"> Uhr und Werte oben und unten</label>
-      <label><input type="checkbox" id="eigenerkanal"> als eigener Kanal</label>
-      <span class="leise">(eigener Kanal: läuft unabhängig von Live, z. B. ein Adventskalender)</span></p>
-    <h3>Bildaufteilung · 3840 × 2160</h3>
-    <div class="kamoptionen">
-      <label>Oberer Rand <input type="number" id="hoehe_oben" min="0" max="2156" step="2" required> px</label>
-      <strong id="mitte" aria-live="polite"></strong>
-      <label>Unterer Rand <input type="number" id="hoehe_unten" min="0" max="2156" step="2" required> px</label>
-      <button id="standardhoehe">Je 300 px</button>
+    <div class="themenleiste"><label class="feld themenname">Themenname<input id="ename"></label>
+      <button id="speichern">Speichern</button><button id="schliessen">Schließen</button>
+      <span id="emeldung" class="leise" role="status"></span></div>
+    <div class="themenkonfiguration">
+      <div class="themenstudio">
+        <div class="themengruppe">
+          <details class="themenkarte" open><summary class="themenkopf">Hintergrund &amp; Kanal</summary><div class="themeninhalt">
+            <div class="ablaufgruppe"><h4>Hintergrundbild</h4>
+              <label class="feld">Bilddatei<input type="file" id="datei" accept="image/*"></label>
+              <span id="hhinweis" class="leise">Wird auf 3840 × 2160 zugeschnitten.</span>
+              <label id="lagezeile" class="feld" hidden><span id="lagetext"></span><input type="range" id="lage" min="0" max="100" step="1"></label>
+            </div>
+            <div class="ablaufgruppe"><h4>Kanalkonfiguration</h4>
+              <label class="themencheck"><input type="checkbox" id="eigenerkanal"><span>Als eigener Kanal<small>Läuft unabhängig vom Live-Kanal.</small></span></label>
+              <div id="kanaloptionen" hidden>
+                <label class="feld">Kanalnummer<input id="kanalnummer" type="number" min="3" step="1" placeholder="Automatisch"></label>
+                <div class="feld">Kanalkennung<output id="kanalkennung"></output></div>
+                <span id="kanalhinweis">Leer lassen, um die Nummer automatisch zu vergeben oder die bisherige zu behalten.</span>
+              </div>
+            </div>
+          </div></details>
+          <details class="themenkarte radiokarte" open><summary class="themenkopf">Radio <span id="radiostatus" class="zaehler"></span></summary><div class="themeninhalt">
+            <div class="radiostatus"><span class="radiosymbol" aria-hidden="true">♫</span><span id="radioaktuell"></span></div>
+            <div class="ablaufgruppe"><label class="feld" for="radiosuche">Sender suchen</label><div class="radiosuche"><input id="radiosuche" placeholder="z. B. SWR3"><button id="radiosuchen">Suchen</button></div>
+              <span id="rhinweis" class="leise">Senderverzeichnis radio-browser.info</span><div class="zeilen" id="radioliste"></div>
+            </div>
+            <div class="ablaufgruppe"><label class="feld" for="lautstaerke">Lautstärke</label><div class="radiolaut"><input type="range" id="lautstaerke" min="0" max="100" step="5"><output id="lautwert"></output></div>
+              <div class="ablaufwerkzeuge"><button id="radioaus">Kein Radio</button><button id="probeaus" hidden>■ Probe beenden</button></div><audio id="probe" preload="none"></audio>
+            </div>
+          </div></details>
+        </div>
+        <div class="ablaufgruppe vorschaugruppe"><h3>Live-Vorschau <span class="leise">· 4K · 16:9</span></h3>
+          <img id="vorschau" alt="Vorschau des Live-Bilds"><span class="leise">Vorschau des gespeicherten Themas. Änderungen an Bildaufteilung und Sensorwerten werden beim Speichern übernommen.</span>
+        </div>
+      </div>
+      <details class="themenkarte bildkarte" open><summary class="themenkopf">Bildaufteilung &amp; Anzeigewerte <span class="zaehler">3840 × 2160</span></summary><div class="themeninhalt">
+        <div class="ablaufgruppe"><div class="bildaufteilung"><div class="themengruppe">
+          <label class="themencheck"><input type="checkbox" id="balken"><span>Uhr und Werte anzeigen<small>Kopf- und Fußzeile über dem Live-Bild.</small></span></label>
+          <div class="ablauffelder"><label class="feld">Oberer Rand (px)<input type="number" id="hoehe_oben" min="0" max="2156" step="2" required></label>
+            <label class="feld">Unterer Rand (px)<input type="number" id="hoehe_unten" min="0" max="2156" step="2" required></label>
+            <button id="standardhoehe">Je 300 px</button></div><strong id="mitte" aria-live="polite"></strong>
+          <span class="leise">Gerade Pixelzahlen wählen. Bei 0 px entfällt der jeweilige Rand.</span>
+        </div><div id="bildschema" aria-label="Grafische Bildaufteilung"><div id="schemaoben"></div><div id="schemamitte"></div><div id="schemaunten"></div></div></div></div>
+        <div class="sensorgruppen">
+          <details class="themenkarte kopfkarte" open><summary class="themenkopf">Werte oben · Kopfzeile <span class="zaehler" id="obengrenze"></span></summary><div class="themeninhalt">
+            <div class="sensorvorschau" id="obenvorschau"></div>
+            <div class="sensorbeschriftung"><span></span><span>HA-Entität</span><span>Bezeichnung</span><span></span></div>
+            <div class="zeilen" id="oben"></div><div class="sensorfuss"><button data-plus="oben">＋ Wert</button><span class="leise">Maximal 2 Werte</span></div>
+          </div></details>
+          <details class="themenkarte fusskarte" open><summary class="themenkopf">Werte unten · Fußzeile <span class="zaehler" id="untengrenze"></span></summary><div class="themeninhalt">
+            <div class="sensorvorschau" id="untenvorschau"></div>
+            <div class="sensorbeschriftung"><span></span><span>HA-Entität</span><span>Bezeichnung</span><span></span></div>
+            <div class="zeilen" id="unten"></div><div class="sensorfuss"><button data-plus="unten">＋ Wert</button><span id="ehinweis" class="leise"></span></div>
+          </div></details>
+        </div><datalist id="entitaeten"></datalist>
+      </div></details>
     </div>
-    <p class="leise">Alle Bereiche nutzen die volle Breite. Gerade Pixelzahlen wählen. Oben erscheinen Uhr, Aufnahmeinfo und Werte. Bei 0 px entfällt der jeweilige Rand.</p>
     <h3>Ablauf <span class="leise">(läuft in Schleife; leer = native Kamera automatisch, für Einstellungen „+ Element“ wählen)</span></h3>
-    <div class="zeilen" id="ablauf"></div>
+    <div class="ablaufwerkzeuge"><span class="leise" id="ablaufanzahl"></span><button type="button" id="ablaufzu">Alle zuklappen</button><button type="button" id="ablaufauf">Alle aufklappen</button></div><div class="zeilen" id="ablauf"></div>
     <p><button id="ablaufplus">+ Element</button> Überblendung <input type="number" id="ueberblendung" min="0" max="10" step="0.5" style="width:5em"> s</p>
-    <h3>Radio</h3>
-    <p><span id="radioaktuell"></span></p>
-    <p><input id="radiosuche" placeholder="Sender suchen, z. B. SWR3" size="26"> <button id="radiosuchen">Suchen</button>
-      <button id="radioaus">Kein Radio</button> <span id="rhinweis" class="leise">Senderverzeichnis radio-browser.info</span></p>
-    <div class="zeilen" id="radioliste"></div>
-    <p>Lautstärke <input type="range" id="lautstaerke" min="0" max="100" step="5"> <span id="lautwert"></span>
-      <audio id="probe" preload="none"></audio> <button id="probeaus" hidden>■ Probe beenden</button></p>
-    <h3>Werte oben <span class="leise" id="obengrenze"></span></h3>
-    <div class="zeilen" id="oben"></div>
-    <p><button data-plus="oben">+ Wert</button></p>
-    <h3>Werte unten <span class="leise" id="untengrenze"></span></h3>
-    <div class="zeilen" id="unten"></div>
-    <p><button data-plus="unten">+ Wert</button> <span id="ehinweis" class="leise"></span></p>
-    <datalist id="entitaeten"></datalist>
   </div>
 </section>
 <section><h2>Grafikeinheit</h2>
@@ -229,7 +379,7 @@ async function themenLaden() {
   $("themen").innerHTML = liste.themen.map(t => {
     const aktiv = t.id === liste.aktiv;
     return `<div class="thema" data-id="${esc(t.id)}"><b>${esc(t.name)}</b>` +
-      (t.eigener_kanal ? '<span class="marke">eigener Kanal</span>'
+      (t.eigener_kanal ? `<span class="marke">${t.kanalnummer ? `Kanal ${esc(t.kanalnummer)}` : "eigener Kanal"}</span>`
         : aktiv ? '<span class="marke">aktiv</span>' : '<button data-tun="aktiv">Aktivieren</button>') +
       '<button data-tun="bearbeiten">Bearbeiten</button><button data-tun="kopieren">Kopieren</button>' +
       `<button data-tun="loeschen" ${aktiv || liste.themen.length < 2 ? "disabled" : ""}>Löschen</button></div>`;
@@ -245,26 +395,41 @@ function markieren(an = true) {
 }
 const verwerfen = () => !geaendert || confirm("Die Änderungen an diesem Thema sind nicht gespeichert. Verwerfen?");
 $("editor").addEventListener("input", ev => {
-  if (ev.target.matches("#ename, .wert input, #lautstaerke, #ablauf select, #ablauf input, #ueberblendung, #balken, #eigenerkanal")) markieren();
+  if (ev.target.matches("#ename, .wert input, #lautstaerke, #ablauf select, #ablauf input, #ueberblendung, #balken, #eigenerkanal, #kanalnummer")) markieren();
 });
 window.addEventListener("beforeunload", ev => { if (geaendert) { ev.preventDefault(); ev.returnValue = ""; } });
 
 // --- Ablauf ---------------------------------------------------------------------
 let serien = [];
+let hintergrundStand = 0;
 const AUSWAHL = {neueste: "neueste", heute: "von heute", gestern: "von gestern", favoriten: "Favoriten",
                  sterne: "ab Sternen", zufall: "zufällig"};
 const optionen = (werte, gewaehlt) => Object.entries(werte)
   .map(([w, t]) => `<option value="${esc(w)}"${w === gewaehlt ? " selected" : ""}>${esc(t)}</option>`).join("");
 
 let beschnitt = 600;
+function kanalnummerGueltig() {
+  const nr = $("kanalnummer");
+  return !$("eigenerkanal").checked || (nr.validity.valid && (nr.value === "" || Number.isSafeInteger(nr.valueAsNumber)));
+}
+function hoehenGueltig() {
+  const oben = $("hoehe_oben"), unten = $("hoehe_unten");
+  return oben.validity.valid && unten.validity.valid && oben.valueAsNumber + unten.valueAsNumber <= 2156;
+}
 function hoehenZeigen() {
   const oben = $("hoehe_oben"), unten = $("hoehe_unten");
   const gesamt = oben.valueAsNumber + unten.valueAsNumber;
-  const ok = oben.validity.valid && unten.validity.valid && gesamt <= 2156;
-  $("speichern").disabled = !ok;
+  const ok = hoehenGueltig();
+  $("speichern").disabled = !ok || !kanalnummerGueltig();
   $("mitte").className = ok ? "" : "fehler";
   $("mitte").textContent = ok ? `Mitte 3840 × ${2160 - gesamt} px` : "Gerade Höhen wählen, zusammen höchstens 2156 px.";
+  $("bildschema").setAttribute("aria-hidden", String(!ok));
   if (!ok) return;
+  const o = oben.valueAsNumber, u = unten.valueAsNumber, m = 2160 - gesamt;
+  $("bildschema").style.gridTemplateRows = `${o}fr ${m}fr ${u}fr`;
+  $("schemaoben").textContent = o ? `Kopf · ${o} px` : "";
+  $("schemamitte").textContent = `Mitte · 3840 × ${m} px`;
+  $("schemaunten").textContent = u ? `Fuß · ${u} px` : "";
   beschnitt = gesamt;
   for (const z of $("ablauf").children) z.layout();
 }
@@ -274,33 +439,109 @@ $("standardhoehe").onclick = () => {
   markieren(); hoehenZeigen();
 };
 
-function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
-  const z = document.createElement("div");
-  z.className = "wert ablauf";
+function kanalZeigen() {
+  const eigen = $("eigenerkanal").checked, nr = $("kanalnummer");
+  $("kanaloptionen").hidden = !eigen;
+  nr.disabled = !eigen;
+  $("kanalkennung").textContent = liste.themen.find(t => t.id === offen)?.kanalkennung || `thema-${offen}`;
+  const gueltig = kanalnummerGueltig();
+  $("kanalhinweis").textContent = !gueltig ? "Gültige ganze Kanalnummer ab 3 eingeben." : "Leer lassen für automatische Vergabe oder zum Behalten der bisherigen Nummer. Vergebene und reservierte Nummern sind geschützt.";
+  $("kanalhinweis").className = gueltig ? "leise" : "fehler";
+  $("speichern").disabled = !hoehenGueltig() || !gueltig;
+}
+$("eigenerkanal").onchange = kanalZeigen;
+$("kanalnummer").oninput = kanalZeigen;
+
+const ABLAUFTYPEN = {vollbild: "Vollbild", kamera: "Kamerabild", video: "Videos", kalender: "Kalender", fotos: "Fotos", tagesvideo: "Tagesvideo"};
+const ABLAUFSYMBOLE = {vollbild: "▧", kamera: "◉", video: "▶", kalender: "▦", fotos: "▧", tagesvideo: "▶"};
+function ablaufNummern() {
+  const zeilen = [...$("ablauf").children];
+  $("ablaufanzahl").textContent = `${zeilen.length} ${zeilen.length === 1 ? "Element" : "Elemente"}`;
+  zeilen.forEach((z, i) => {
+    z.querySelector(".ablaufnummer").textContent = String(i + 1).padStart(2, "0");
+    z.querySelector('[data-z="hoch"]').disabled = i === 0;
+    z.querySelector('[data-z="runter"]').disabled = i === zeilen.length - 1;
+  });
+}
+function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
+  const z = document.createElement("details");
+  z.className = "ablauf";
+  z.open = aufgeklappt;
   const serienWahl = {alle: "alle Serien", ...Object.fromEntries(serien.map(s => [s.serie, s.titel]))};
-  z.innerHTML = `<select class="typ">${optionen({vollbild: "Vollbild", kamera: "Kamerabild", video: "Videos",
-                                                 kalender: "Kalender", fotos: "Fotos", tagesvideo: "Tagesvideo"}, e.typ)}</select>` +
-    `<span class="stand">Dauer <input class="dauer" type="number" min="0" max="3600" style="width:5em" value="${Number(e.dauer ?? 30)}"> s</span>` +
-    `<span class="vid"><select class="serie">${optionen(serienWahl, e.serie || "alle")}</select> ` +
-    `<select class="auswahl">${optionen(AUSWAHL, e.auswahl || "neueste")}</select> ` +
-    `<span class="sterne">ab <input class="nsterne" type="number" min="1" max="5" style="width:3.5em" value="${Number(e.sterne || 4)}"> ★</span> ` +
-    `Anzahl <input class="anzahl" type="number" min="1" max="20" style="width:4em" value="${Number(e.anzahl || 1)}"> ` +
-    `<label>Ansicht <select class="ansicht">${optionen({nativ: "4K · volle Breite", ganz: "Ganzes Bild mit Rand"}, e.ansicht || "nativ")}</select></label> ` +
-    `<label>Tempo <select class="tempo">${optionen({"100": "100 %", "83": "83⅓ % · 30 auf 25 fps", "75": "75 %", "50": "50 %"}, String(e.tempo ?? 83))}</select></label> ` +
-    `<span class="ausschnitt"><label>Ausschnitt oben <input class="schnitt" type="range" min="0" max="${beschnitt}" step="2" value="${Number(e.schnitt_oben ?? 2 * Math.floor(beschnitt / 4))}"> unten</label> ` +
-    `<output class="schnitttext"></output></span></span>` +
-    `<span class="kal">/media/<input class="ordner" size="16" placeholder="adventskalender" value="${esc(e.ordner || "")}"> ` +
-    `<span class="tvp">Vollbild davor/danach <input class="tpause" type="number" min="0" max="30" step="0.5" style="width:4em" value="${Number(e.pause_s ?? 2)}"> s</span>` +
-    `<span class="kaltag">erster Tag <input class="erster" size="5" placeholder="12-01" value="${esc(e.erster_tag || "12-01")}"></span>` +
-    `<span class="fot"><select class="tage">${optionen({heute: "von heute", bisher: "alle bis heute"}, e.tage || "heute")}</select> ` +
-    `<label>Clip-Ton <select class="clipton">${optionen({heute: "nur am aktuellen Tag", immer: "immer", aus: "aus"}, e.clip_ton || "heute")}</select></label> ` +
-    `je Foto <input class="fdauer" type="number" min="1" max="600" style="width:4em" value="${Number(e.dauer || 8)}"> s ` +
-    `<span class="wechsel">Pause beim Tageswechsel <input class="fpause" type="number" min="0" max="30" step="0.5" style="width:4em" value="${Number(e.tageswechsel_s || 0)}"> s</span></span></span>` +
-    '<button data-z="hoch" title="nach oben">↑</button><button data-z="runter" title="nach unten">↓</button>' +
-    '<button data-z="weg" title="entfernen">✕</button>';
-  const kamera = kameraEditor(z, e);
+  z.innerHTML = `<summary class="ablaufkopf"><span class="ablaufnummer"></span><span class="ablaufmini"><span class="ablaufsymbol" aria-hidden="true"></span><img hidden alt="Vorschaubild"><canvas width="208" height="117" hidden aria-label="Kameraausschnitt"></canvas></span><span><span class="ablauftitel"></span><span class="ablaufinfo"></span></span><span class="ablaufdauer"></span><span class="ablaufpfeil" aria-hidden="true">⌄</span></summary>` +
+    `<div class="ablaufinhalt"><div class="ablaufleiste"><label class="feld">Elementtyp<select class="typ">${optionen(ABLAUFTYPEN, e.typ)}</select></label>` +
+    `<label class="stand feld">Dauer (s)<input class="dauer" type="number" min="0" max="3600" value="${Number(e.dauer ?? 30)}"></label>` +
+    `<div class="ablaufaktionen"><button data-z="hoch" title="Nach oben" aria-label="Nach oben">↑</button><button data-z="runter" title="Nach unten" aria-label="Nach unten">↓</button><button data-z="weg" title="Entfernen">Entfernen</button></div></div>` +
+    `<div class="vid ablaufstudio"><div class="ablaufgruppen"><div class="ablaufgruppe"><h4>Videoauswahl</h4><div class="ablauffelder"><label class="feld">Serie<select class="serie">${optionen(serienWahl, e.serie || "alle")}</select></label>` +
+    `<label class="feld">Auswahl<select class="auswahl">${optionen(AUSWAHL, e.auswahl || "neueste")}</select></label>` +
+    `<label class="sterne feld">Ab Sternen<input class="nsterne" type="number" min="1" max="5" value="${Number(e.sterne || 4)}"></label>` +
+    `<label class="feld">Anzahl Videos<input class="anzahl" type="number" min="1" max="20" value="${Number(e.anzahl || 1)}"></label></div></div>` +
+    `<div class="ablaufgruppe"><h4>Darstellung & Wiedergabe</h4><div class="ablauffelder"><label class="feld">Ansicht<select class="ansicht">${optionen({nativ: "4K · volle Breite", ganz: "Ganzes Bild mit Rand"}, e.ansicht || "nativ")}</select></label>` +
+    `<label class="feld">Tempo<select class="tempo">${optionen({"100": "100 %", "83": "83⅓ % · 30 auf 25 fps", "75": "75 %", "50": "50 %"}, String(e.tempo ?? 83))}</select></label></div>` +
+    `<label class="ausschnitt feld">Ausschnitt oben ↔ unten<input class="schnitt" type="range" min="0" max="${beschnitt}" step="2" value="${Number(e.schnitt_oben ?? 2 * Math.floor(beschnitt / 4))}"><output class="schnitttext"></output></label></div></div></div>` +
+    `<div class="kal ablaufgruppe"><h4>Medienquelle & Wiedergabe</h4><div class="ablauffelder"><label class="feld">Ordner unter /media/<input class="ordner" placeholder="adventskalender" value="${esc(e.ordner || "")}"></label>` +
+    `<label class="tvp feld">Vollbild davor/danach (s)<input class="tpause" type="number" min="0" max="30" step="0.5" value="${Number(e.pause_s ?? 2)}"></label>` +
+    `<label class="kaltag feld">Erster Tag<input class="erster" placeholder="12-01" value="${esc(e.erster_tag || "12-01")}"></label></div>` +
+    `<div class="fot ablauffelder" style="margin-top:10px"><label class="feld">Tage<select class="tage">${optionen({heute: "von heute", bisher: "alle bis heute"}, e.tage || "heute")}</select></label>` +
+    `<label class="feld">Clip-Ton<select class="clipton">${optionen({heute: "nur am aktuellen Tag", immer: "immer", aus: "aus"}, e.clip_ton || "heute")}</select></label>` +
+    `<label class="feld">Je Foto (s)<input class="fdauer" type="number" min="1" max="600" value="${Number(e.dauer || 8)}"></label>` +
+    `<label class="wechsel feld">Pause beim Tageswechsel (s)<input class="fpause" type="number" min="0" max="30" step="0.5" value="${Number(e.tageswechsel_s || 0)}"></label></div></div>` +
+    `<div class="ablaufgruppe medienvorschau" hidden><h4>Beispielvorschau</h4><canvas class="medienbild" width="320" height="180" hidden></canvas><span class="medienhinweis">Kein Vorschaubild verfügbar.</span></div></div>`;
+  const q = name => z.querySelector("." + name);
+  const mini = q("ablaufmini").querySelector("img"), canvas = q("ablaufmini").querySelector("canvas");
+  let miniURL, miniTimer;
+  function zusammenfassung() {
+    const typ = q("typ").value;
+    const text = name => q(name).selectedOptions[0]?.textContent || "";
+    z.dataset.typ = typ;
+    q("ablauftitel").textContent = ABLAUFTYPEN[typ];
+    q("ablaufsymbol").textContent = ABLAUFSYMBOLE[typ];
+    const still = typ === "vollbild" || typ === "kamera";
+    q("ablaufdauer").textContent = still ? (Number(q("dauer").value) ? `${q("dauer").value} s` : "Dauer 0 s") : typ === "video" ? `${q("anzahl").value} Videos · variabel` : typ === "fotos" ? `${q("fdauer").value} s je Foto` : "Variabel";
+    const k = z.kameraLesen();
+    q("ablaufinfo").textContent = typ === "vollbild" ? "Hintergrund des Themas" : typ === "kamera" ? (k.ansicht === "panorama" ? "Gesamtpanorama" : `Ausschnitt · ${Math.round(k.x)} % / ${Math.round(k.y)} % · ${text("richtung")}`) : typ === "video" ? `${text("serie")} · ${text("auswahl")} · ${text("tempo")}` : `/media/${q("ordner").value}`;
+    q("medienvorschau").hidden = typ === "kamera";
+    if (typ !== "kamera") canvas.hidden = true;
+    let url = "";
+    if (typ === "vollbild") url = `verwaltung/themen/${offen}/mini.jpg?t=${hintergrundStand}`;
+    if (typ === "video") url = `verwaltung/themen/${offen}/mini.jpg?` + new URLSearchParams({typ, serie: q("serie").value, auswahl: q("auswahl").value, anzahl: q("anzahl").value, sterne: q("nsterne").value});
+    if (["kalender", "fotos", "tagesvideo"].includes(typ) && q("ordner").value.trim()) {
+      const ordner = q("ordner").value.trim();
+      const kalender = [...$("ablauf").children].find(k => k.querySelector(".typ").value === "kalender" && k.querySelector(".ordner").value.trim() === ordner);
+      const erster = typ === "kalender" ? q("erster").value : kalender?.querySelector(".erster").value || "12-01";
+      url = `verwaltung/themen/${offen}/mini.jpg?` + new URLSearchParams({typ, ordner, erster, tage: q("tage").value});
+    }
+    if (url === miniURL) return;
+    miniURL = url;
+    clearTimeout(miniTimer);
+    mini.hidden = true;
+    q("medienbild").hidden = true;
+    q("medienhinweis").hidden = false;
+    q("medienhinweis").textContent = url ? "Vorschaubild wird geladen …" : "Kein Vorschaubild verfügbar.";
+    mini.removeAttribute("src");
+    if (url) miniTimer = setTimeout(() => { if (z.isConnected && miniURL === url) mini.src = url; }, 250);
+  }
+  mini.onload = () => {
+    mini.hidden = false;
+    const bild = q("medienbild");
+    bild.width = mini.naturalWidth;
+    bild.height = mini.naturalHeight;
+    bild.getContext("2d").drawImage(mini, 0, 0);
+    bild.hidden = false;
+    q("medienhinweis").hidden = true;
+  };
+  mini.onerror = () => {
+    mini.hidden = q("medienbild").hidden = true;
+    q("medienhinweis").hidden = false;
+    q("medienhinweis").textContent = "Kein Vorschaubild verfügbar.";
+  };
+  z.kameraMini = canvas;
+  z.kameraInfo = zusammenfassung;
+  const kamera = kameraEditor(z, e, z.querySelector(".ablaufinhalt"));
   const zeigen = () => {
     const typ = z.querySelector(".typ").value, video = typ === "video";
+    const ziel = video ? q("vid") : q("ablaufinhalt");
+    if (q("medienvorschau").parentElement !== ziel) ziel.append(q("medienvorschau"));
     kamera.zeigen(typ === "kamera");
     z.querySelector(".stand").hidden = typ !== "vollbild" && typ !== "kamera";
     z.querySelector(".vid").hidden = !video;
@@ -313,6 +554,7 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
     z.querySelector(".fot").hidden = typ !== "fotos";
     z.querySelector(".wechsel").hidden = z.querySelector(".tage").value !== "bisher";
     z.querySelector(".sterne").hidden = z.querySelector(".auswahl").value !== "sterne";
+    zusammenfassung();
   };
   const schnitt = z.querySelector(".schnitt");
   let anteil = beschnitt ? Number(schnitt.value) / beschnitt : 0.5;
@@ -326,8 +568,11 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}) {
   schnitt.oninput = () => { anteil = beschnitt ? Number(schnitt.value) / beschnitt : 0.5; zeigen(); };
   z.querySelector(".auswahl").onchange = zeigen;
   z.querySelector(".tage").onchange = zeigen;
-  zeigen();
   $("ablauf").append(z);
+  zeigen();
+  z.addEventListener("input", () => { for (const karte of $("ablauf").children) karte.kameraInfo(); });
+  z.ontoggle = () => { kamera.stoppen(); };
+  ablaufNummern();
 }
 
 function ablaufLesen() {
@@ -348,13 +593,17 @@ function ablaufLesen() {
   });
 }
 
-$("ablaufplus").onclick = () => { ablaufZeile(); markieren(); };
+$("ablaufplus").onclick = () => { ablaufZeile(undefined, true); markieren(); };
+$("ablaufzu").onclick = () => { for (const z of $("ablauf").children) z.open = false; };
+$("ablaufauf").onclick = () => { for (const z of $("ablauf").children) z.open = true; };
 $("ablauf").onclick = ev => {
   const z = ev.target.closest(".ablauf"), was = ev.target.dataset.z;
   if (!z || !was) return;
   if (was === "weg") z.remove();
   if (was === "hoch" && z.previousElementSibling) z.previousElementSibling.before(z);
   if (was === "runter" && z.nextElementSibling) z.nextElementSibling.after(z);
+  ablaufNummern();
+  for (const karte of $("ablauf").children) karte.kameraInfo();
   markieren();
 };
 
@@ -366,7 +615,8 @@ async function serienLaden() {
 function radioZeigen() {
   $("radioaktuell").innerHTML = radio
     ? `<b>${esc(radio.name)}</b> <span class="leise">${esc([radio.codec, radio.bitrate ? radio.bitrate + " kbit/s" : "", radio.land].filter(x => x).join(" · "))}</span>`
-    : '<span class="leise">kein Radio – Live läuft mit Stille</span>';
+    : '<b>Kein Radio</b><span class="leise">Live läuft mit Stille</span>';
+  $("radiostatus").textContent = radio ? "Sender gewählt" : "Stille";
   $("radioaus").disabled = !radio;
 }
 
@@ -454,24 +704,41 @@ async function entitaetenLaden() {
 
 function wertZeile(seite, [name, entitaet] = ["", ""]) {
   const z = document.createElement("div");
-  z.className = "wert";
-  z.innerHTML = '<input class="e" list="entitaeten" placeholder="Entität, z. B. sensor.aussentemperatur">' +
-    '<input class="n" placeholder="Anzeigename"><button data-z="hoch" title="nach oben">↑</button>' +
-    '<button data-z="runter" title="nach unten">↓</button><button data-z="weg" title="entfernen">✕</button>';
+  z.className = "wert sensorzeile";
+  z.innerHTML = '<span class="wertnummer"></span><input class="e" list="entitaeten" aria-label="HA-Entität" placeholder="sensor.aussentemperatur">' +
+    '<input class="n" aria-label="Anzeigename" placeholder="Anzeigename"><div class="wertaktionen"><button data-z="hoch" title="nach oben" aria-label="Nach oben">↑</button>' +
+    '<button data-z="runter" title="nach unten" aria-label="Nach unten">↓</button><button data-z="weg" title="entfernen" aria-label="Entfernen">✕</button></div>';
   z.querySelector(".e").value = entitaet;
   z.querySelector(".n").value = name;
   z.querySelector(".e").onchange = ev => {
     const n = z.querySelector(".n");
     if (!n.value && namen[ev.target.value]) n.value = namen[ev.target.value];
+    grenzenZeigen();
   };
+  z.addEventListener("input", grenzenZeigen);
   $(seite).append(z);
 }
 
 function grenzenZeigen() {
   for (const seite of ["oben", "unten"]) {
-    const anzahl = $(seite).children.length, max = liste.grenzen[seite];
-    $(seite + "grenze").textContent = `(${anzahl} von höchstens ${max})`;
+    const zeilen = [...$(seite).children], anzahl = zeilen.length, max = liste.grenzen[seite];
+    $(seite + "grenze").textContent = `${anzahl} / ${max}`;
     document.querySelector(`[data-plus="${seite}"]`).disabled = anzahl >= max;
+    const vorschau = $(seite + "vorschau");
+    vorschau.replaceChildren();
+    zeilen.forEach((z, i) => {
+      z.querySelector(".wertnummer").textContent = i + 1;
+      z.querySelector('[data-z="hoch"]').disabled = i === 0;
+      z.querySelector('[data-z="runter"]').disabled = i === anzahl - 1;
+      const e = z.querySelector(".e").value.trim();
+      const name = z.querySelector(".n").value.trim() || namen[e] || e;
+      if (e) {
+        const label = document.createElement("span");
+        label.textContent = name;
+        vorschau.append(label);
+      }
+    });
+    vorschau.hidden = !vorschau.children.length;
   }
 }
 
@@ -489,7 +756,11 @@ for (const seite of ["oben", "unten"]) {
 
 const werteLesen = seite => [...$(seite).children]
   .map(z => [z.querySelector(".n").value.trim(), z.querySelector(".e").value.trim()]).filter(w => w[1]);
-const vorschauNeu = () => { $("vorschau").src = `verwaltung/themen/${offen}/vorschau.jpg?t=${Date.now()}`; };
+const vorschauNeu = () => {
+  hintergrundStand = Date.now();
+  $("vorschau").src = `verwaltung/themen/${offen}/vorschau.jpg?t=${Date.now()}`;
+  for (const z of $("ablauf").children) z.kameraInfo();
+};
 
 function lageZeigen(t) {
   const f = t.format, verhaeltnis = f ? f[0] / f[1] : 16 / 9;
@@ -514,9 +785,12 @@ function oeffnen(id) {
   $("hoehe_unten").value = t.hoehe_unten ?? 300;
   hoehenZeigen();
   (t.ablauf || []).forEach(e => ablaufZeile(e));
+  ablaufNummern();
   $("ueberblendung").value = t.ueberblendung_s ?? 2;
   $("balken").checked = t.balken !== false;
   $("eigenerkanal").checked = !!t.eigener_kanal;
+  $("kanalnummer").value = t.kanalnummer ?? "";
+  kanalZeigen();
   radio = t.radio || null;
   $("lautstaerke").value = t.lautstaerke ?? 50;
   $("radioliste").innerHTML = ""; $("radiosuche").value = "";
@@ -535,15 +809,20 @@ $("schliessen").onclick = schliessen;
 
 $("speichern").onclick = async () => {
   try {
+    const nr = $("kanalnummer").valueAsNumber;
+    const bisher = liste.themen.find(t => t.id === offen)?.kanalnummer;
     await post(`verwaltung/themen/${offen}`, {name: $("ename").value, oben: werteLesen("oben"), unten: werteLesen("unten"),
                                               radio, lautstaerke: Number($("lautstaerke").value),
                                               hoehe_oben: Number($("hoehe_oben").value),
                                               hoehe_unten: Number($("hoehe_unten").value),
                                               ablauf: ablaufLesen(), ueberblendung_s: Number($("ueberblendung").value),
-                                              balken: $("balken").checked, eigener_kanal: $("eigenerkanal").checked});
+                                              balken: $("balken").checked, eigener_kanal: $("eigenerkanal").checked,
+                                              kanalnummer: $("eigenerkanal").checked && $("kanalnummer").value !== "" && nr !== bisher ? nr : null});
     markieren(false);
     melden("emeldung", "gespeichert");
-    await themenLaden(); vorschauNeu(); stand();
+    await themenLaden();
+    $("kanalnummer").value = liste.themen.find(t => t.id === offen)?.kanalnummer ?? "";
+    kanalZeigen(); vorschauNeu(); stand();
   } catch (f) { melden("emeldung", f.message, true); }
 };
 

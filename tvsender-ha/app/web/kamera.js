@@ -1,13 +1,13 @@
 // Ein Vorschaufoto pro geöffnetem Thema, auch bei mehreren Kameraabschnitten.
 let panoramaAbruf = null;
 
-function kameraEditor(zeile, e) {
+function kameraEditor(zeile, e, container = zeile) {
   const box = document.createElement("div");
   box.className = "kameraeditor";
   box.innerHTML = `
-    <label>Kamera <select class="modus"><option value="nativ">Ausschnitt</option>
+    <label class="kameramodus">Kamera <select class="modus"><option value="nativ">Ausschnitt</option>
       <option value="panorama">Gesamtpanorama</option></select></label>
-    <div class="nativ">
+    <div class="nativ ablaufstudio"><div class="ablaufgruppen"><div class="ablaufgruppe"><h4>Kamera & Bildausschnitt</h4>
       <div class="kamoptionen">
         <label>Rahmen <select class="form"><option value="proportional">Proportional</option>
           <option value="frei">Frei</option></select></label>
@@ -25,16 +25,16 @@ function kameraEditor(zeile, e) {
           <option value="dehnen">Auf Bildmitte dehnen</option>
         </select></label>
       </div>
-      <div class="kamoptionen">
+      </div><div class="ablaufgruppe"><h4>Schwenk & Bewegung</h4><div class="kamoptionen">
         <label>Schwenk <select class="richtung"><option value="wechselnd">Wechselnd</option>
           <option value="links">Nach links</option><option value="rechts">Nach rechts</option>
           <option value="aus">Aus</option></select></label>
-        <label>Weg <input class="weg" type="number" min="100" max="3840" step="2" style="width:5em"> px</label>
+        <label>Weg <input class="weg" type="number" min="100" max="3840" step="2" > px</label>
         <label>Bewegung <select class="bewegung"><option value="sanft">Sanft</option>
           <option value="linear">Gleichmäßig</option></select></label>
         <button type="button" class="spielen">Schwenk testen</button>
       </div>
-      <div class="kamfoto" hidden><img alt="Aktuelles Panorama" draggable="false">
+      </div></div><div class="ablaufgruppe kamera-vorschau"><h4>Vorschau des Ausschnitts</h4><div class="kamfoto" hidden><img alt="Aktuelles Panorama" draggable="false">
         <div class="kamfahrt" style="pointer-events:none"></div>
         <div class="kamrahmen">${["nw","ne","sw","se"].map(ecke => `<span class="kamgriff" data-ecke="${ecke}"></span>`).join("")}</div></div>
       <div class="kamoptionen">
@@ -45,8 +45,8 @@ function kameraEditor(zeile, e) {
       <div class="kaminfo" aria-live="polite"></div>
       <details class="kamtest"><summary>Vorschau der Bildmitte</summary>
         <canvas class="kamresultat" width="640" height="260"></canvas></details>
-    </div>`;
-  zeile.append(box);
+    </div></div>`;
+  container.append(box);
   const q = name => box.querySelector("." + name);
   const foto = q("kamfoto"), rahmen = q("kamrahmen"), fahrt = q("kamfahrt");
   q("modus").value = e.typ === "kamera" ? e.ansicht || "nativ" : "nativ";
@@ -71,11 +71,11 @@ function kameraEditor(zeile, e) {
   let bild, geometrie, animation, griff, laden;
   const begrenzen = (x, max) => Math.min(max, Math.max(0, x));
   const img = foto.querySelector("img"), canvas = q("kamresultat");
-  function vorschau(x, y, b, h, mh, k) {
-    if (!q("kamtest").open || !img.naturalWidth || !bild) return;
-    const W = 640, H = Math.max(1, Math.round(W * mh / 3840));
-    if (canvas.height !== H) canvas.height = H;
-    const ctx = canvas.getContext("2d");
+  function vorschau(x, y, b, h, mh, k, ziel = canvas) {
+    if ((ziel === canvas && (!zeile.open || !q("kamtest").open)) || !img.naturalWidth || !bild) return;
+    const W = ziel.width, H = Math.max(1, Math.round(W * mh / 3840));
+    if (ziel.height !== H) ziel.height = H;
+    const ctx = ziel.getContext("2d");
     ctx.fillStyle = "black";
     ctx.fillRect(0, 0, W, H);
     const sx = img.naturalWidth / bild.w, sy = img.naturalHeight / bild.h;
@@ -89,7 +89,7 @@ function kameraEditor(zeile, e) {
       ctx.save();
       ctx.translate(0, bh+spiegel);
       ctx.scale(1, -1);
-      ctx.drawImage(canvas, 0, 0, W, bh, 0, 0, W, spiegel);
+      ctx.drawImage(ziel, 0, 0, W, bh, 0, 0, W, spiegel);
       ctx.restore();
     }
     const a = k.effekt === "spiegel" ? bh : bh*0.72;
@@ -116,9 +116,15 @@ function kameraEditor(zeile, e) {
     q("xwert").textContent = Math.round(k.x) + " %";
     q("ywert").textContent = Math.round(k.y) + " %";
     q("spielen").disabled = true;
+    zeile.kameraInfo?.();
     if (!bild) return;
     foto.hidden = !frei && (w < 3840 || h < mh);
-    if (foto.hidden) {
+    if (q("modus").value === "panorama" || foto.hidden) {
+      if (zeile.kameraMini && img.naturalWidth && !box.hidden) {
+        const mini = zeile.kameraMini, ctx = mini.getContext("2d");
+        mini.height = Math.round(mini.width * img.naturalHeight / img.naturalWidth);
+        ctx.drawImage(img, 0, 0, mini.width, mini.height); mini.hidden = false;
+      }
       q("kaminfo").textContent = "Quelle zu klein. Der Sender zeigt das Gesamtpanorama.";
       return;
     }
@@ -142,6 +148,10 @@ function kameraEditor(zeile, e) {
       el.style.height = 100 * bh / h + "%";
     }
     vorschau(x+t*weg, y, b, bh, mh, k);
+    if (zeile.kameraMini && img.naturalWidth && !box.hidden) {
+      vorschau(x+t*weg, y, b, bh, mh, k, zeile.kameraMini);
+      zeile.kameraMini.hidden = false;
+    }
   }
   img.onload = () => zeichne();
   q("kamtest").ontoggle = () => zeichne();
@@ -155,7 +165,7 @@ function kameraEditor(zeile, e) {
     box.hidden = !aktiv;
     q("nativ").hidden = q("modus").value !== "nativ";
     stopp();
-    if (!aktiv || q("nativ").hidden || bild) return;
+    if (!aktiv || bild) return;
     q("kaminfo").textContent = "Panorama wird geladen …";
     const abruf = panoramaAbruf ||= fetch("verwaltung/panorama", {cache: "no-store"}).then(r => r.json());
     laden = abruf;
@@ -243,7 +253,7 @@ function kameraEditor(zeile, e) {
     const dauer = Number(zeile.querySelector(".dauer").value) || 30;
     q("spielen").textContent = "Stopp";
     function schritt(jetzt) {
-      if (!box.isConnected || box.closest("[hidden]")) return stopp();
+      if (!box.isConnected || !zeile.open || box.closest("[hidden]")) return stopp();
       let t = begrenzen((jetzt - start) / (1000 * dauer), 1);
       const fertig = t === 1;
       if (k.bewegung === "sanft") t = t * t * (3 - 2 * t);
@@ -253,5 +263,5 @@ function kameraEditor(zeile, e) {
     }
     animation = requestAnimationFrame(schritt);
   };
-  return {zeigen};
+  return {zeigen, stoppen: stopp};
 }

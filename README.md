@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.10.5**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.16.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -13,6 +13,8 @@ Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Be
 3. „tvsender-ha“ installieren. Das Image wird auf dem HAOS-Rechner gebaut, das dauert einige Minuten.
 4. Starten, „In Seitenleiste anzeigen“ und „Watchdog“ einschalten.
 5. In der Seitenleiste „TV-Sender“ öffnen: unter „Themen“ beim Thema „Standard“ die Werte für die Balken des Live-Kanals wählen.
+
+Im Themeneditor sind Hintergrund und Kanal, Radio, Bildaufteilung mit Kopf- und Fußzeilenwerten sowie der Ablauf zusammengefasst. Eigene Themenkanäle erhalten automatisch eine dauerhaft reservierte Nummer ab 3 und die feste Kennung `thema-<id>`. Im Editor lässt sich alternativ eine freie Kanalnummer vergeben. Bereits reservierte Nummern (einschließlich deaktivierter Kanäle) sind geschützt. Nach einer Änderung der Kanalnummer die Senderliste der IPTV-App aktualisieren.
 
 **Update:** Im Store ⋮ → „Nach Updates suchen“, dann bei tvsender-ha „Aktualisieren“. Das Image wird neu gebaut.
 

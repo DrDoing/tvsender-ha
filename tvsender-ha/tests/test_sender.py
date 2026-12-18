@@ -1,12 +1,63 @@
 import json
 import tempfile
+import threading
 import unittest
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from app import config, gpu, leistung, mischer, themen
+from app import config, gpu, leistung, mischer, quelle, sender, themen
+
+
+class KanalnummerTest(unittest.TestCase):
+    def test_wunschkanal_und_reservierung(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wurzel = Path(tmp)
+            t = themen.Themen(wurzel, wurzel)
+            tid = t.aktiv()["id"]
+            anders = t.anlegen("Anderes Thema")
+            (wurzel / "kanalnummern.json").write_text(json.dumps({"sonnenaufgang": 7}), encoding="utf-8")
+
+            def kanal(tid):
+                k = Mock(tid=tid, titel=tid)
+                k.name = f"thema-{tid}"
+                return k
+
+            def erzeugen():
+                with patch.object(quelle, "serien", return_value=set()):
+                    return sender.Sender([Mock(), Mock()], wurzel, wurzel, 1, wurzel, threading.Event(), t, kanal)
+
+            s = erzeugen()
+            s.thema_aendern(tid, {"eigener_kanal": True})
+            s.themen_aktualisieren()
+            self.assertEqual(s.themen_nummern()[tid], 8)
+            self.assertEqual(s.nummer(8).tid, tid)
+            s.thema_aendern(tid, {"kanalnummer": 20})
+            self.assertIsNone(s.nummer(8))
+            self.assertEqual(s.nummer(20).tid, tid)
+
+            for nr in (1, 2, 7, 20, 3.5, True):
+                with self.assertRaises(themen.ThemenFehler):
+                    s.thema_aendern(anders, {"eigener_kanal": True, "kanalnummer": nr})
+                self.assertFalse(t.holen(anders).get("eigener_kanal", False))
+
+            s.thema_aendern(tid, {"eigener_kanal": False})
+            s.themen_aktualisieren()
+            self.assertIsNone(s.nummer(20))
+            with self.assertRaises(themen.ThemenFehler):
+                s.thema_aendern(anders, {"eigener_kanal": True, "kanalnummer": 20})
+
+            s.thema_aendern(anders, {"eigener_kanal": True, "kanalnummer": 15})
+            s.themen_aktualisieren()
+            self.assertEqual(s.nummer(15).tid, anders)
+
+            s = erzeugen()
+            self.assertEqual(s.themen_nummern()[tid], 20)
+            self.assertEqual(s.nummer(15).tid, anders)
+            s.thema_aendern(tid, {"eigener_kanal": True, "kanalnummer": None})
+            s.themen_aktualisieren()
+            self.assertEqual(s.nummer(20).name, f"thema-{tid}")
 
 
 class KalenderTest(unittest.TestCase):

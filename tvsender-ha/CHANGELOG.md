@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0 – Themeneditor in Studio-Ansicht und Kanalnummern
+
+- Ablauf-Elemente als aufklappbare Karten mit Elementtyp, Dauer bzw. Videoanzahl, Position und kleiner Medienvorschau. Einzelne Einstellungen sind nach Quelle, Bildausschnitt und Wiedergabe gruppiert. Kameravorschau und Einstellungen stehen bei breiten Fenstern nebeneinander.
+- Medienvorschauen nutzen vorhandene Standbilder oder ein kleines, zwischengespeichertes Einzelbild. Auf kleinen Bildschirmen stehen die Einstellgruppen untereinander.
+- Themenkopf im gleichen Studio-Stil mit Hintergrund, Kanal, Radio, Live-Vorschau sowie gemeinsamer Bildaufteilung mit Kopf- und Fußzeilenwerten. Die Grafik passt sich den eingegebenen Randhöhen an.
+- Eigene Themenkanäle zeigen ihre permanente Kanalkennung und Kanalnummer. Optional kann eine freie Wunschkanalnummer vergeben werden; bestehende und deaktivierte Kanäle behalten ihre Reservierung, solange die Nummer nicht ausdrücklich geändert wird.
+
 ## 0.15.0 – Kamerazoom und Wolkenstreifen
 
 - Im Kameraelement die vier Ecken des Rahmens ziehen oder den Zoomregler nutzen. „Nativ“ stellt die Originalgröße der Bildmitte wieder her. Vorhandene Kameraelemente behalten ihre bisherige Größe.

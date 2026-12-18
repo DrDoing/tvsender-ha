@@ -6,17 +6,20 @@ import json
 import logging
 import os
 import socket
+import subprocess
 import threading
 import time
 import urllib.parse
 import urllib.request
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 from PIL import Image
 
 from . import config, gpu, ha, quelle, system
-from .kalender import Kalender
+from .kalender import Kalender, BILDER, CLIPS, erster_tag_gueltig, ordner_gueltig
+from .sender import gruppe
 from .protokoll import PUFFER
 from .szene import GROESSE, Szene, cover, speicher_freigeben
 
@@ -26,6 +29,28 @@ ENTITAETEN_S = 60
 # Senderverzeichnis radio-browser.info (frei, ohne Anmeldung); "all." verteilt auf die Spiegel.
 RADIO_BROWSER = "https://all.api.radio-browser.info/json/stations/search"
 VORSCHAU = (960, 540)
+_mini_sperre = threading.Lock()
+
+
+@lru_cache(maxsize=32)
+def _miniatur(pfad: Path, stand: int) -> bytes | None:
+    """Kleines Standbild, je Aenderungsstand zwischengespeichert."""
+    try:
+        if pfad.suffix.lower() in CLIPS:
+            ergebnis = subprocess.run(
+                ["ffmpeg", "-v", "error", "-nostdin", "-filter_threads", "1", "-threads", "1", "-i", str(pfad),
+                 "-frames:v", "1", "-vf", "scale=320:-2", "-threads", "1", "-f", "image2pipe",
+                 "-vcodec", "mjpeg", "pipe:1"], capture_output=True, timeout=5, check=True)
+            return ergebnis.stdout or None
+        if pfad.suffix.lower() in BILDER:
+            with Image.open(pfad) as bild:
+                bild.thumbnail((320, 180))
+                puffer = io.BytesIO()
+                bild.convert("RGB").save(puffer, "JPEG", quality=82)
+                return puffer.getvalue()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
 
 
 class Verwaltung:
@@ -145,6 +170,60 @@ class Verwaltung:
                         "jpeg": base64.b64encode(puffer.getvalue()).decode("ascii")}
             except OSError:
                 return {"fehler": "Kamerabild nicht lesbar."}
+
+    def ablauf_mini(self, tid: str, parameter: dict) -> bytes | None:
+        """Medienvorschau fuer eine noch nicht gespeicherte Ablaufkarte."""
+        thema = self.themen.holen(tid)
+        art = parameter.get("typ", "vollbild")
+        pfad = None
+        if art == "vollbild":
+            pfad = thema.get("hintergrund_pfad")
+        elif art == "video":
+            serie = parameter.get("serie", "alle")
+            auswahl = parameter.get("auswahl", "neueste")
+            # Bei zufaelliger Wiedergabe dient das neueste passende Video als Beispiel.
+            if auswahl not in quelle.AUSWAHL or auswahl == "zufall":
+                auswahl = "neueste"
+            passt = None if serie == "alle" else lambda s: gruppe(s) == serie
+            try:
+                anzahl = max(1, min(20, int(parameter.get("anzahl", 1))))
+                sterne = max(1, min(5, int(parameter.get("sterne", 4))))
+                videos = quelle.fuer_ablauf(self.liview, passt, auswahl, anzahl, sterne)
+                if videos:
+                    pfad = videos[0].pfad
+                    poster = self.liview / ".thumbs" / "poster" / f"{pfad.stem}-{int(pfad.stat().st_mtime)}.jpg"
+                    if poster.is_file():
+                        pfad = poster
+            except (OSError, ValueError):
+                return None
+        elif art in ("kalender", "fotos", "tagesvideo"):
+            ordner = parameter.get("ordner", "")
+            erster = parameter.get("erster", "12-01")
+            if not ordner_gueltig(ordner) or not erster_tag_gueltig(erster):
+                return None
+            kalender = Kalender(config.MEDIEN, ordner, config.DATEN / "kalender_tueren.json")
+            try:
+                tag = kalender.tag(datetime.now().date(), erster)
+                if art == "kalender":
+                    pfad = kalender.stufen().get(tag)
+                elif art == "tagesvideo":
+                    pfad = kalender.tagesvideo(tag)
+                else:
+                    tage = [tag] if parameter.get("tage") != "bisher" else list(range(1, tag + 1))
+                    pfad = next(iter(kalender.fotos(tage)), None)
+            except (OSError, ValueError):
+                return None
+        if pfad is None:
+            return None
+        try:
+            wurzel = config.MEDIEN if art in ("kalender", "fotos", "tagesvideo") else self.liview
+            if art != "vollbild" and not pfad.resolve().is_relative_to(wurzel.resolve()):
+                return None
+            # Nur eine Videodekodierung gleichzeitig; der Cache ist auf 32 Bilder begrenzt.
+            with _mini_sperre:
+                return _miniatur(pfad, pfad.stat().st_mtime_ns)
+        except OSError:
+            return None
 
     def vorschau(self, tid: str) -> bytes:
         """Das Live-Bild dieses Themas mit aktuellen Werten, verkleinert, als JPEG."""

@@ -26,6 +26,7 @@ from pathlib import Path
 from . import quelle
 from .kanal import aufraeumen
 from .zeitraffer import Zeitraffer
+from .themen import ThemenFehler
 
 log = logging.getLogger("tv_sender.sender")
 
@@ -135,13 +136,38 @@ class Sender(threading.Thread):
         with self._sperre:
             return sorted(self._themenkanaele.values(), key=lambda k: k.nr)
 
+    def themen_nummern(self) -> dict[str, int]:
+        """Auch deaktivierte Themen behalten ihre reservierte Nummer."""
+        with self._sperre:
+            return {k.removeprefix("thema-"): nr for k, nr in self._nummern.items()
+                    if k.startswith("thema-")}
+
+    def thema_aendern(self, tid: str, daten: dict) -> None:
+        """Eine optionale Wunschkanalnummer aus dem Editor kollisionsfrei übernehmen."""
+        nr = daten.get("kanalnummer")
+        if nr is None:
+            self._themen.aendern(tid, daten)
+            return
+        schluessel = f"thema-{tid}"
+        with self._sperre:
+            if type(nr) is not int or nr <= len(self._feste) or nr > 2**53 - 1:
+                raise ThemenFehler(f"Kanalnummer muss eine gültige ganze Zahl ab {len(self._feste) + 1} sein.")
+            if any(k != schluessel and n == nr for k, n in self._nummern.items()):
+                raise ThemenFehler(f"Kanalnummer {nr} ist bereits vergeben oder reserviert.")
+            self._themen.aendern(tid, daten)
+            if self._nummern.get(schluessel) != nr:
+                self._nummern[schluessel] = nr
+                if tid in self._themenkanaele:
+                    self._themenkanaele[tid].nr = nr
+                self._speichern()
+
     def themen_aktualisieren(self) -> None:
         """Kanaele fuer Themen mit "eigener_kanal" anlegen bzw. beenden (nach jeder Aenderung der Themen)."""
         if not self._themen or not self._themenkanal:
             return
-        gewollt = set(self._themen.mit_kanal())
         neu = False
         with self._sperre:
+            gewollt = set(self._themen.mit_kanal())
             for tid in sorted(gewollt - self._themenkanaele.keys()):
                 schluessel = f"thema-{tid}"
                 nr = self._nummern.get(schluessel)
@@ -158,8 +184,8 @@ class Sender(threading.Thread):
                 kanal = self._themenkanaele.pop(tid)
                 log.info("Kanal %d: Thema %s ohne eigenen Kanal", kanal.nr, kanal.titel)
                 kanal.stop.set()
-        if neu:
-            self._speichern()
+            if neu:
+                self._speichern()
 
     def finden(self, name: str):
         return next((k for k in self.kanaele() if k.name == name), None)
@@ -191,8 +217,8 @@ class Sender(threading.Thread):
             for g in self._serien.keys() - gruppen:
                 log.info("Kanal %d: %s hat keine Videos mehr", self._serien[g].nr, self._serien[g].titel)
                 self._serien.pop(g).pruefen(beenden=True)
-        if neu:
-            self._speichern()
+            if neu:
+                self._speichern()
 
     def run(self) -> None:
         letzte = time.monotonic()
