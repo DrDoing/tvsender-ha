@@ -137,6 +137,8 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                     return self._json({"fehler": str(fehler)}, 400)
             if pfad == "/":
                 return self._datei(WEB_DIR / "verwaltung.html", "text/html; charset=utf-8")
+            if pfad == VERWALTUNG + "dashboard.js":
+                return self._datei(WEB_DIR / "dashboard.js", "text/javascript; charset=utf-8")
             if pfad == VERWALTUNG + "kamera.js":
                 return self._datei(WEB_DIR / "kamera.js", "text/javascript; charset=utf-8")
             if pfad == VERWALTUNG + "panorama":
@@ -203,6 +205,8 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                         return  # Editor während der Vorschau neu geladen oder geschlossen
                 return self.send_error(405 if treffer else 404)
+            if pfad == VERWALTUNG + "themen/dashboard":
+                return self._json({"id": themen.dashboard(_json_lesen(koerper))})
             if pfad == VERWALTUNG + "themen/neu":
                 daten = _json_lesen(koerper)
                 tid = themen.anlegen(daten.get("name"), daten.get("von"))

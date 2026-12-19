@@ -116,7 +116,7 @@ class Verwaltung:
         if self._entitaeten and time.monotonic() - self._entitaeten[0] < ENTITAETEN_S:
             return self._entitaeten[1]
         try:
-            liste = [{"id": z["entity_id"],
+            liste = [{"id": z["entity_id"], "wert": z.get("state", "–") if z["entity_id"].startswith(("sensor.", "weather.")) else "",
                       "name": z.get("attributes", {}).get("friendly_name") or z["entity_id"],
                       "einheit": z.get("attributes", {}).get("unit_of_measurement", "")}
                      for z in ha.alle_zustaende() if z.get("entity_id")]
@@ -257,6 +257,19 @@ class Verwaltung:
         element = dict(ablauf[index])
         art = element["typ"]
         thema["ablauf"] = [element]
+        if art == "dashboard":
+            from . import dashboard, dashboard_daten
+            from .themen import design_pruefen, dashboard_pruefen
+            if entwurf and "design" in entwurf:
+                thema["design"] = design_pruefen(entwurf["design"])
+            if entwurf and "dashboard" in entwurf:
+                d = dashboard_pruefen(entwurf["dashboard"])
+            else:
+                d = self.themen.liste()["dashboards"].get(element["id"])
+            if not d:
+                raise ThemenFehler("Bitte ein Dashboard auswählen")
+            design, innen, info = dashboard.optionen(thema, element, d)
+            daten = dashboard_daten.laden(d, datetime.now().astimezone())
         if art in ("fotos", "tagesvideo"):
             element["erster"] = next((e["erster_tag"] for e in ablauf if e.get("typ") == "kalender" and e.get("ordner") == element.get("ordner") and isinstance(e.get("erster_tag"), str) and erster_tag_gueltig(e["erster_tag"])), "12-01")
         mini = self.ablauf_mini(tid, element) if art in ("video", "fotos", "tagesvideo") else None
@@ -265,7 +278,12 @@ class Verwaltung:
             oben, unten = thema.get("hoehe_oben", 300), thema.get("hoehe_unten", 300)
             mh = 2160 - oben - unten
             szene.layout(oben, unten)
-            if art == "vollbild":
+            if art == "dashboard":
+                basis = dashboard.flaeche(szene.mitte(thema, "hintergrund")[1], design)
+                mitte = dashboard.zeichnen(basis, d, daten, design, innen)
+                bild = szene.zeichnen(datetime.now().astimezone(), thema, werte, "hintergrund",
+                                      mitte=mitte, info=info).resize(VORSCHAU)
+            elif art == "vollbild":
                 bild = szene.hintergrund(thema).resize(VORSCHAU)
             elif art == "kalender":
                 bild = self._kalender_vorschau(element) or szene.hintergrund(thema).resize(VORSCHAU)

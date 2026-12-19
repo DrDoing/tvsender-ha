@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0 – Live-Dashboards
+
+- „Meine Dashboards“ verwaltet wiederverwendbare Vorlagen für Temperaturkarten, Temperaturverlauf, Wetter, Vorhersage sowie aktuelle und tägliche Energieflüsse. Änderungen gelten für alle Verwendungen. Kopien sind unabhängig.
+- Das neue Ablauf-Element „Live-Dashboard“ unterstützt Dauer, Überblendung und eine TV-Vorschau mit ungespeicherten Einstellungen. Das Thema gibt Layout, Flächenstil, Unschärfe und Titelposition vor.
+- Gemeinsame Entitätssuche für Dashboards, Kopf- und Fußzeile. Sensoren lassen sich nach Name, ID oder Einheit suchen und für die TV-Anzeige umbenennen.
+- Native 4K-Darstellung mit gepufferter Hintergrundfläche und HA-Datenabruf außerhalb des Bildtakts. Bestehende Themen bleiben unverändert.
+
 ## 0.17.0 – Bedienung und Vorschau
 
 - Kamera-Darstellung „Zum Hintergrund ausblenden (transparent)“ lässt das Themenbild am unteren Rand und außerhalb des freien Ausschnitts durchscheinen. Der bisherige schwarze Verlauf bleibt auswählbar.

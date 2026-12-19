@@ -1,13 +1,14 @@
 """Themen fuer den Live-Kanal: Hintergrundbild und Werte in den Balken.
 
 Ablage unter /data (bleibt bei Updates erhalten, ist im HA-Backup):
-  /data/themen.json            {"aktiv": id, "themen": {id: {...}}}
+  /data/themen.json            {"aktiv": id, "themen": {id: {...}}, "dashboards": {id: {...}}}
   /data/themen/<id>/original.jpg     hochgeladenes Bild (gedreht, lange Seite <= 6000 px)
   /data/themen/<id>/hintergrund.jpg  daraus 3840x2160, Ausschnitt nach "lage" (0..1)
 
 Ein Thema: {"name", "hintergrund", "original", "lage", "oben": [[name, entitaet]],
 "unten": [...], "radio": {"name", "url", ...} oder null, "lautstaerke": 0..100,
-"ablauf": [{"typ": "vollbild"|"kamera", "dauer": s} | {"typ": "video", "serie", "auswahl", "anzahl", "sterne"}
+"ablauf": [{"typ": "dashboard", "id": id, "dauer": s, "design": {...}, "titel": str}
+           | {"typ": "vollbild"|"kamera", "dauer": s} | {"typ": "video", "serie", "auswahl", "anzahl", "sterne"}
            | {"typ": "kalender", "ordner", "erster_tag"} | {"typ": "fotos", "ordner", "tage", "dauer", "tageswechsel_s"}],
 "ueberblendung_s": s, "balken": true|false (Uhr und Werte oben und unten),
 "eigener_kanal": true|false (das Thema laeuft als eigener Kanal, unabhaengig von Live)}.
@@ -44,7 +45,7 @@ ORIGINAL = "original.jpg"
 LAUTSTAERKE = 50
 RADIO_FELDER = ("name", "url", "codec", "bitrate", "land", "favicon", "uuid")
 ABLAUF_MAX = 20
-TYPEN = ("vollbild", "kamera", "video", "kalender", "fotos", "tagesvideo")
+TYPEN = ("dashboard", "vollbild", "kamera", "video", "kalender", "fotos", "tagesvideo")
 FOTO_TAGE = ("heute", "bisher")
 SERIE_MUSTER = re.compile(r"^[a-z0-9-]{1,60}$")
 
@@ -91,7 +92,7 @@ class Themen:
         with self._sperre:
             themen = []
             for tid, thema in self._stand["themen"].items():
-                eintrag = {"id": tid, "name": thema.get("name", tid), "lage": thema.get("lage", 0.5),
+                eintrag = {"design": thema.get("design", {}), "id": tid, "name": thema.get("name", tid), "lage": thema.get("lage", 0.5),
                            "oben": thema.get("oben", []), "unten": thema.get("unten", []),
                            "radio": thema.get("radio"), "lautstaerke": thema.get("lautstaerke", LAUTSTAERKE),
                            "ablauf": thema.get("ablauf", []), "ueberblendung_s": thema.get("ueberblendung_s", 2.0),
@@ -100,7 +101,7 @@ class Themen:
                            "hintergrund": bool(self._mit_pfad(tid)["hintergrund_pfad"]),
                            "format": self._format(tid, thema)}
                 themen.append(eintrag)
-            return {"aktiv": self._stand["aktiv"], "grenzen": GRENZEN, "themen": themen}
+            return {"aktiv": self._stand["aktiv"], "grenzen": GRENZEN, "dashboards": copy.deepcopy(self._stand.get("dashboards", {})), "themen": themen}
 
     def mit_kanal(self) -> list[str]:
         """ids der Themen, die als eigener Kanal laufen."""
@@ -112,7 +113,34 @@ class Themen:
         bild = self.ordner / tid / thema.get("hintergrund", "")
         thema["id"] = tid
         thema["hintergrund_pfad"] = bild if thema.get("hintergrund") and bild.is_file() else None
+        bibliothek = self._stand.get("dashboards", {})
+        for e in thema.get("ablauf", []):
+            if e["typ"] == "dashboard":
+                thema.setdefault("dashboards", {})[e["id"]] = bibliothek.get(e["id"])
         return thema
+
+    def dashboard(self, daten):
+        with self._sperre:
+            alt = self._stand.get("dashboards", {})
+            neu = dict(alt)
+            did = daten.get("id")
+            if did is not None and (not isinstance(did, str) or did not in alt):
+                raise ThemenFehler("Dashboard nicht gefunden")
+            if daten.get("loeschen"):
+                if not did or any(e.get("id") == did and e["typ"] == "dashboard"
+                                  for t in self._stand["themen"].values() for e in t.get("ablauf", [])):
+                    raise ThemenFehler("Dashboard wird noch verwendet")
+                del neu[did]
+            else:
+                did = did or secrets.token_hex(8)
+                neu[did] = dashboard_pruefen(daten)
+            self._stand["dashboards"] = neu
+            try:
+                self._speichern(streng=True)
+            except ThemenFehler:
+                self._stand["dashboards"] = alt
+                raise
+            return did
 
     def _format(self, tid: str, thema: dict) -> list | None:
         """Breite und Hoehe des Originals; daraus sieht die Seite, ob es etwas zu verschieben gibt."""
@@ -170,6 +198,11 @@ class Themen:
                 raise ThemenFehler("Für die Bildmitte müssen mindestens vier Pixel übrig bleiben.")
             if "ablauf" in daten:
                 neu["ablauf"] = _ablauf(daten["ablauf"], summe)
+                for e in neu["ablauf"]:
+                    if e["typ"] == "dashboard" and e["id"] not in self._stand.get("dashboards", {}):
+                        raise ThemenFehler("Bitte ein vorhandenes Dashboard auswählen")
+            if "design" in daten:
+                neu["design"] = design_pruefen(daten["design"])
             for schalter in ("balken", "eigener_kanal"):
                 if schalter in daten:
                     neu[schalter] = bool(daten[schalter])
@@ -193,7 +226,11 @@ class Themen:
             if lage is not None and lage != thema.get("lage", 0.5):
                 neu["lage"] = lage
                 self._zuschneiden(tid)
-            self._speichern()
+            try:
+                self._speichern(streng=True)
+            except ThemenFehler:
+                self._stand["themen"][tid] = thema
+                raise
 
     def hintergrund_setzen(self, tid: str, daten: bytes) -> None:
         if not daten:
@@ -299,13 +336,15 @@ class Themen:
                  thema["hintergrund"] or "keiner", len(thema["oben"]), len(thema["unten"]))
         return thema
 
-    def _speichern(self) -> None:
+    def _speichern(self, streng=False) -> None:
         tmp = self.datei.with_suffix(".tmp")
         try:
             self.datei.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_text(json.dumps(self._stand, indent=1, ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.datei)
         except OSError as fehler:
+            if streng:
+                raise ThemenFehler("Konfiguration konnte nicht gespeichert werden") from fehler
             log.warning("Themen nicht gespeichert: %s", fehler)
 
 
@@ -342,6 +381,12 @@ def _ablauf(liste, beschnitt=600) -> list:
         if not isinstance(e, dict) or e.get("typ") not in TYPEN:
             raise ThemenFehler(f"Ablauf, Element {nr}: Typ {', '.join(TYPEN)} erwartet")
         try:
+            if e["typ"] == "dashboard":
+                ablauf.append(dict(typ="dashboard", id=str(e.get("id", "")),
+                                   titel=str(e.get("titel", "")).strip()[:80],
+                                   design=design_pruefen(e.get("design", {})),
+                                   dauer=max(0, min(3600, int(e.get("dauer", 20))))))
+                continue
             if e["typ"] == "kamera":
                 ansicht = e.get("ansicht", "nativ")
                 richtung = e.get("richtung", "wechselnd")
@@ -435,3 +480,72 @@ def _jpeg(bild: Image.Image, ziel: Path, qualitaet: int) -> None:
     tmp = ziel.with_suffix(".tmp")
     bild.save(tmp, "JPEG", quality=qualitaet, optimize=True)
     tmp.replace(ziel)
+
+
+def design_pruefen(d):
+    if not isinstance(d, dict):
+        raise ThemenFehler("Dashboard-Design fehlt")
+    optionen = {"stil": ("studio", "glas", "eis", "frost"), "layout": ("breit", "rechts"),
+                "position": ("kopf", "innen"), "unschaerfe": range(43)}
+    if "unschaerfe" in d and type(d["unschaerfe"]) is not int:
+        raise ThemenFehler("Unschärfe muss ganzzahlig sein")
+    if any(k not in optionen or v not in optionen[k] for k, v in d.items()):
+        raise ThemenFehler("Ungültiges Dashboard-Design")
+    return dict(d)
+
+
+def dashboard_pruefen(d):
+    if not isinstance(d, dict):
+        raise ThemenFehler("Dashboard erwartet")
+    typ = d.get("vorlage")
+    name = str(d.get("name") or "").strip()[:80]
+    if not name or typ not in ("karten", "linien", "wetter", "prognose", "leistung", "energie"):
+        raise ThemenFehler("Vorlage und Dashboard-Name auswählen")
+    neu = dict(name=name, vorlage=typ, sensoren=[])
+    gesehen = set()
+
+    def quelle(wert, domain="sensor"):
+        if not isinstance(wert, str) or not re.fullmatch(domain + r"\.[a-z0-9_]{1,200}", wert):
+            raise ThemenFehler("Bitte eine gültige Entität wählen")
+        if wert in gesehen:
+            raise ThemenFehler("Entität doppelt zugeordnet")
+        gesehen.add(wert)
+        return wert
+
+    def wahl(key, werte):
+        v = d.get(key, werte[0])
+        if type(v) is not type(werte[0]) or v not in werte:
+            raise ThemenFehler("Ungültige Auswahl für " + key)
+        neu[key] = v
+
+    if typ in ("karten", "linien"):
+        wahl("stunden", (24, 6, 0) if typ == "karten" else (24, 6))
+        neu.update(feuchte=bool(d.get("feuchte", True)), sortiert=bool(d.get("sortiert")))
+    if typ in ("wetter", "prognose"):
+        neu["wetter"] = quelle(d.get("wetter"), "weather")
+        wahl("zeitraum", ("6h", "6d", "aus") if typ == "wetter" else ("6h", "12h", "24h", "3d", "6d", "7d"))
+        wahl("zusatz", ("precipitation", "wind_speed", "wind_gust_speed"))
+        if typ == "wetter":
+            neu["temperatur"] = quelle(d.get("temperatur"))
+    liste = d.get("sensoren", [])
+    grenze = {"wetter": 6, "prognose": 0, "leistung": 16, "energie": 16}.get(typ, 8)
+    if not isinstance(liste, list) or len(liste) > grenze:
+        raise ThemenFehler(f"Maximal {grenze} Messstellen")
+    for s in liste:
+        if not isinstance(s, dict):
+            raise ThemenFehler("Messstelle erwartet")
+        eintrag = dict(id=quelle(s.get("id")), name=str(s.get("name") or s["id"]).strip()[:60])
+        if typ in ("karten", "linien"):
+            if s.get("feuchte"):
+                eintrag["feuchte"] = quelle(s["feuchte"])
+            eintrag.update(aktiv=bool(s.get("aktiv", True)), betont=bool(s.get("betont")))
+        if typ in ("leistung", "energie"):
+            if s.get("seite") not in ("ein", "aus"):
+                raise ThemenFehler("Flussrichtung wählen")
+            eintrag["seite"] = s["seite"]
+        neu["sensoren"].append(eintrag)
+    if typ in ("karten", "linien") and not any(typ == "karten" or s["aktiv"] for s in neu["sensoren"]):
+        raise ThemenFehler("Mindestens eine Messstelle anzeigen")
+    if typ in ("leistung", "energie") and {s["seite"] for s in neu["sensoren"]} != {"ein", "aus"}:
+        raise ThemenFehler("Mindestens einen Zufluss und einen Abfluss wählen")
+    return neu

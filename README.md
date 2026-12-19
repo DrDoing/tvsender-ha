@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.17.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.18.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -176,3 +176,17 @@ Mit **Frei** lassen sich Breite und Höhe unabhängig ändern. **Wolkenstreifen*
 - **Auf Bildmitte dehnen** füllt die Fläche unabhängig vom Seitenverhältnis und kann das Motiv verzerren.
 
 Die ersten drei Varianten erhalten die Proportionen des Motivs. Der Schwenkweg wird in Quellpixeln angegeben. Bei voller Breite bleibt kein seitlicher Spielraum. Wird der Rahmen schmaler, ist der gespeicherte Schwenk wieder möglich. **Schwenk testen** bewegt die Vorschau. **Speichern** übernimmt die Einstellungen pro Kameraelement.
+
+## Live-Dashboards ab 0.18.0
+
+Unter **Meine Dashboards → Aus Vorlage** eine Ansicht wählen, benennen und die passenden Home-Assistant-Entitäten zuordnen. Die Suche startet leer und findet Name, ID und Einheit. Auch in Kopf- und Fußzeile öffnet ein Klick auf die Entität die Suche. TV-Bezeichnungen gelten nur im Sender.
+
+- **Temperaturen rund ums Haus** zeigt bis zu acht Messstellen mit optionaler Feuchte und 6 oder 24 Stunden Verlauf. **Als Verlauf** übernimmt die Zuordnungen in ein separates Liniendiagramm. Es zeigt abgeschlossene Stundenmittel, rechts die aktuellen Temperaturen. Für einen Direktvergleich nur die gewünschten Linien aktivieren.
+- **Wetter am Haus** kombiniert einen Temperatursensor mit einer Wetter-Entität und bis zu sechs Stationswerten. **Vorhersage** zeigt Tageswerte oder sechs Stundenwerte in Abständen von 1, 2 oder 4 Stunden. Niederschlag bezieht sich auf den jeweiligen Vorhersagewert.
+- **Energiefluss jetzt** nutzt positive Leistungen in W oder kW. **Energiefluss heute** verwendet die in Home Assistant erfassten Zähleränderungen seit lokalem Tagesbeginn in Wh oder kWh. Getrennte Richtungen wählen und Summen nicht mit ihren Teilzählern kombinieren. Die App erkennt doppelte IDs, die Messgrenzen müssen zur Anlage passen. Der Rest enthält ungemessene Verbraucher, Verluste und Messabweichungen. Bei fehlenden Werten oder negativer Bilanz entfallen die Flussbänder.
+
+**Dashboard speichern** aktualisiert alle Verwendungen. **Kopie anlegen** erzeugt ein unabhängiges Dashboard. Die Bibliothek nennt die verwendenden Themen und schützt verknüpfte Dashboards vor dem Löschen. Bestehende Themen bleiben beim Update unverändert.
+
+Unter **Themen → Bearbeiten → + Element → Live-Dashboard** das gespeicherte Dashboard wählen und die Dauer einstellen. 0 Sekunden zeigt es dauerhaft. Für die Temperaturfolge zuerst die Karten und danach den Verlauf einsetzen. **Themenkonfiguration → Dashboard-Design** steuert die Darstellung. Einstellungen im einzelnen Element haben Vorrang. Ohne Kopfzeile steht der Titel in der Fläche. Die TV-Vorschau zeigt ungespeicherte Einstellungen. Rückgängig und Wiederholen gelten für das Thema einschließlich der Verknüpfungen. Separat gespeicherte Änderungen der Bibliothek bleiben bestehen.
+
+Statistikansichten benötigen passende Recorder-Statistiken. Bei fehlenden Messwerten erscheinen Striche oder Lücken. Bei einem Abruffehler wird ein noch verfügbarer letzter Stand mit Zeitangabe gekennzeichnet.

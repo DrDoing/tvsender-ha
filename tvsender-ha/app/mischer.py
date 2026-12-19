@@ -33,7 +33,7 @@ import re
 import subprocess
 import threading
 import time
-from datetime import date
+from datetime import date, datetime
 
 import numpy as np
 
@@ -125,6 +125,77 @@ class Stand:
 
     def beenden(self) -> None:
         pass
+
+
+class Dashboard(Stand):
+    """Nur der sichtbare und der nächste Abschnitt bereiten Bilder vor."""
+
+    def __init__(self, programm, element):
+        super().__init__(programm, "dashboard", element["dauer"])
+        self.element = element
+        self.name = "Live-Dashboard"
+        self.info = ""
+        self.bild = self.stand = None
+        self.ab = 0
+        self.faden = None
+        self.beendet = False
+        self.wartet = True
+
+    def fertig(self):
+        return not self.wartet and super().fertig()
+
+    def vorbereiten(self):
+        self.aktualisieren(self.programm._thema_fuer_aufbau)
+
+    def aktualisieren(self, thema):
+        from . import dashboard, dashboard_daten
+        if self.beendet or time.monotonic() < self.ab or (self.faden and self.faden.is_alive()):
+            return
+        self.ab = time.monotonic() + 1
+        d = thema["dashboards"][self.element["id"]]
+        design, innen, info = dashboard.optionen(thema, self.element, d)
+        key, bg = self.programm.szene.mitte(thema, "hintergrund")
+        layout = (key, bg.size, self.programm.oben, design)
+        if self.stand and self.stand[:3] == (layout, d, innen) and time.monotonic() < self.stand[4]:
+            self.info = info
+            return
+
+        def rechnen():
+            try:
+                daten = dashboard_daten.laden(d, datetime.now().astimezone())
+                stand = (layout, d, innen, daten)
+                if self.beendet:
+                    return
+                if self.stand is None or self.stand[:4] != stand:
+                    with self.programm._dashboard_lock:
+                        if self.beendet:
+                            return
+                        alt, basis = self.programm._dashboard_basis
+                        if alt != layout:
+                            basis = dashboard.flaeche(bg, design)
+                            self.programm._dashboard_basis = (layout, basis)
+                        bild = nv12(dashboard.zeichnen(basis, d, daten, design, innen))
+                    if self.beendet:
+                        return
+                    self.bild = bild
+                self.info = info
+                self.stand = (*stand, time.monotonic()+10)
+            except Exception:
+                self.ab = time.monotonic()+10
+                log.warning("Dashboard konnte nicht gezeichnet werden")
+
+        self.faden = threading.Thread(target=rechnen, daemon=True)
+        self.faden.start()
+
+    def mitte(self, thema, schritte=1):
+        self.aktualisieren(thema)
+        if self.bild is None:
+            return self.programm.nv12_aus(self.programm.szene.mitte(thema, "hintergrund"))
+        return self.bild
+
+    def beenden(self):
+        self.beendet = True
+        self.bild = self.stand = None
 
 
 class VideoAbschnitt:
@@ -309,6 +380,8 @@ class Programm:
         self._thema_fuer_aufbau: dict = {}
         self.ton = None      # radio.Radio des Laufs (setzt live.py), fuer den Ton von Clips
         self.ausgabe = None  # live._Ausgabe: Bildzeit, an der Clips ihren Ton ausrichten
+        self._dashboard_basis = (None, None)
+        self._dashboard_lock = threading.Lock()
         self._nv12: dict = {}
         self._abschnitte: list = []
         self._i = -1
@@ -344,6 +417,7 @@ class Programm:
                 abschnitt.warten(2)
         self._abschnitte, self._akt, self._blende, self._letzte_mitte = [], None, None, None
         self._mische_voll_puffer = None
+        self._dashboard_basis = (None, None)
         self._nv12.clear()
 
     def von_vorn(self) -> None:
@@ -384,6 +458,17 @@ class Programm:
         elif self._akt is None or self._akt.fertig():
             self._wechseln(ablauf, ueber)
 
+        # Beim Schleifenwechsel ist das erste Dashboard noch nicht vorbereitet.
+        # Das zuletzt gesendete Bild halten und die Blendzeit erst danach zählen.
+        if isinstance(self._akt, Dashboard):
+            self._akt.aktualisieren(thema)
+            if self._akt.wartet and self._akt.bild is None and time.monotonic()-self._akt.seit < 3:
+                if self._blende:
+                    self._blende["seit"] = time.monotonic()
+                return 0.1
+            if self._akt.wartet:
+                self._akt.wartet = False
+                self._akt.starten()
         blende = self._blende
         t = 1.0
         if blende:
@@ -451,7 +536,7 @@ class Programm:
         if thema.get("balken") is False:  # Thema ohne Uhr und Werte: oben und unten nur der Hintergrund
             bt = 0.0
         info = ""
-        if isinstance(akt, VideoAbschnitt):
+        if isinstance(akt, (VideoAbschnitt, Dashboard)):
             info = akt.info
         elif akt.art == "kamera":
             stand = getattr(akt, "stand", None) or self.szene._kamera_schluessel
@@ -475,6 +560,10 @@ class Programm:
         vorher = self._akt
         self._i += 1
         if self._i >= len(self._abschnitte):
+            if len(self._abschnitte) == 1 and isinstance(vorher, Dashboard) and len(ablauf) == 1:
+                self._i = 0
+                vorher.starten()
+                return
             self._abschnitte, self._i = self._aufbauen(ablauf), 0
         self._akt = self._abschnitte[self._i]
         self._akt.starten()
@@ -504,6 +593,8 @@ class Programm:
             typ = element.get("typ")
             if typ == "kamera" and element.get("ansicht") != "panorama":
                 abschnitte.append(Kamera(self, element))
+            elif typ == "dashboard" and self._thema_fuer_aufbau.get("dashboards", {}).get(element["id"]):
+                abschnitte.append(Dashboard(self, element))
             elif typ in ("vollbild", "kamera"):
                 abschnitte.append(Stand(self, typ, element.get("dauer", 0)))
             elif typ == "video":
