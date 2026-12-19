@@ -1,7 +1,8 @@
 """Native 4K-Mittelfläche für Vorschau und Programm."""
 import math
 
-from PIL import Image, ImageDraw, ImageFilter
+import numpy as np
+from PIL import Image, ImageColor, ImageDraw, ImageFilter
 
 from . import ha
 from .dashboard_daten import zahl
@@ -9,6 +10,9 @@ from .szene import schrift, WOCHENTAGE
 
 FARBEN = ["#62efda", "#ffba62", "#ba9fff", "#ff89b7", "#d0e7fb", "#77c9ff", "#baf583", "#fff1bd"]
 DUNKEL = ["#007569", "#994300", "#573ac4", "#ac245d", "#425061", "#005294", "#497300", "#705a00"]
+
+FLUSSFARBEN = ("#f6ce92", "#dda894", "#7db1db", "#b6ace3", "#94dbdd",
+               "#99b9f1", "#86cbb7", "#eac18a", "#c8ade4", "#a5d7ed")
 
 
 def formatieren(n, einheit="", stellen=1):
@@ -143,18 +147,56 @@ class Tafel:
             self.text(2580, y, s["name"], 63, 490, fett=s["betont"])
             self.text(3400, y, formatieren(daten["werte"].get(s["id"]), " °C"), 63, 310, c, "rm", True)
 
+    def _flussband(self, x, ziel, y, versatz, hoehe, farbe):
+        """Durchscheinendes Band mit feinen Linien entlang der Flussrichtung."""
+        rgb = np.array(ImageColor.getrgb(farbe), dtype=np.float32)
+        licht = np.array([245, 251, 255], dtype=np.float32)
+        if self.farben is DUNKEL:  # Kontrast auf hellem Eisglas
+            rgb *= .65
+            licht *= .35
+        links, rechts = sorted((x, ziel))
+        t = (np.arange(links, rechts, dtype=np.float32)[None, :] + .5 - x) / (ziel - x)
+        kurve = (versatz-y)*t*t*(3-2*t)
+        schimmer = .045*np.sin(2*np.pi*t)
+        # Auch sehr kleine, positive Flüsse bleiben auf dem Fernseher sichtbar.
+        h = max(hoehe, 2.4)
+        oben = int(min(y, versatz))-2
+        unten = int(max(y, versatz)+hoehe)+3
+        # Schmale Streifen begrenzen den temporären Speicherbedarf beim 4K-Rendern.
+        for start in range(links, rechts, 96):
+            ende = min(rechts, start+96)
+            spalten = slice(start-links, ende-links)
+            delta = kurve[:, spalten]
+            a = max(oben, int(y+delta.min())-2)
+            b = min(unten, int(y+delta.max()+hoehe)+3)
+            dy = np.arange(a, b, dtype=np.float32)[:, None]+.5-y-delta+(h-hoehe)*.5
+            u = np.clip(dy/h, 0, 1)
+            rand = np.minimum(dy, h-dy)
+            glanz = np.exp(-np.maximum(rand, 0)/2.8)
+            linien = 0
+            if h > 14:
+                v = u*max(2, round(h/28))
+                linien = np.exp(-((v-np.round(v))/.085)**2)
+            deckung = .5+.16*(1-u)+schimmer[:, spalten]+.18*linien
+            alpha = np.clip(deckung+.27*glanz, 0, 1)*np.clip(rand+.5, 0, 1)
+            reflex = .19*np.exp(-u*7)+.4*glanz+.19*linien
+            ton = rgb+(licht-rgb)*reflex[:, :, None]
+            bg = np.asarray(self.bild.crop((start, a, ende, b)), dtype=np.float32)
+            band = bg+(ton-bg)*alpha[:, :, None]
+            self.bild.paste(Image.fromarray(band.clip(0, 255).astype(np.uint8)), (start, a))
+
     def fluss(self, d, daten):
         einheit = " kWh" if d["vorlage"] == "energie" else " kW"
         links, rechts = [], []
         for i, s in enumerate(d["sensoren"]):
             n = daten["werte"].get(s["id"])
-            (links if s["seite"] == "ein" else rechts).append((s["name"], n, self.farben[i % 8]))
+            (links if s["seite"] == "ein" else rechts).append((s["name"], n, FLUSSFARBEN[i % len(FLUSSFARBEN)]))
         korrekt = all(n is not None and n >= 0 for _, n, _ in links+rechts)
         gesamt = sum(n for _, n, _ in links) if korrekt else None
         rest = gesamt-sum(n for _, n, _ in rechts) if korrekt else None
         if rest is not None and abs(rest) < 1e-9:
             rest = 0
-        rechts.append(("Rest / Verluste", rest, "#8599ad" if self.farben is FARBEN else "#586575"))
+        rechts.append(("Rest / Verluste", rest, "#9eb7ca"))
         ok = korrekt and rest >= 0
         # Reserviere pro Zeile Platz für die Beschriftung auch bei null Leistung.
         zeilenhoehe = min(165, 900/max(len(links), len(rechts)))
@@ -162,6 +204,7 @@ class Tafel:
         while scale and any(sum(max(zeilenhoehe, n*scale) for _, n, _ in seite) > 1090
                             for seite in (links, rechts)):
             scale *= .94
+        scale *= .68
         for seite, zeilen in enumerate((links, rechts)):
             offset = 580-(gesamt*scale/2 if ok else 0)
             basis = 35
@@ -174,17 +217,16 @@ class Tafel:
                 mitte = y+h/2
                 x, ziel = (2700, 1720) if seite else (700, 1680)
                 if h:
-                    oben = [(x+(ziel-x)*t, y+(offset-y)*t*t*(3-2*t)) for t in (j/80 for j in range(81))]
-                    self.g.polygon(oben+[(a, b+h) for a, b in reversed(oben)], c)
+                    self._flussband(x, ziel, y, offset, h, c)
                 px = min(68, int(zeilenhoehe*.43))
                 a = 2740 if seite else 0
                 self.text(a, mitte-px*.55, name, px, 655, fett=True)
                 self.text(a, mitte+px*.55, formatieren(n, einheit, 2), px, 655, self.sub)
                 offset += h
                 basis += h+abstand
-        self.g.rounded_rectangle((1290, 480, 2110, 680), 36, "#102239")
-        self.text(1700, 580, formatieren(gesamt, einheit, 2) if ok else
-                  "Bilanz negativ" if korrekt else "Werte prüfen", 87, 740, "#ffffff", "mm", True)
+        self.text(1700, 108, "GESAMT", 45, 490, self.sub, "mm", True)
+        self.text(1700, 189, formatieren(gesamt, einheit, 2) if ok else
+                  "Bilanz negativ" if korrekt else "Werte prüfen", 78, 650, self.ink, "mm", True)
 
     def symbol(self, x, y, code, r):
         def kreis(a, b, radius, farbe):

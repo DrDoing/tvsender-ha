@@ -112,6 +112,34 @@ class DashboardTest(unittest.TestCase):
             if typ == "energie":
                 self.assertIsNone(stand["werte"][ids[1]])
 
+    def test_flussdarstellung(self):
+        sensoren = [dict(id="sensor.a", name="Quelle", seite="ein"),
+                    dict(id="sensor.b", name="Ziel", seite="aus")]
+        for typ, einheit in (("leistung", "kW"), ("energie", "kWh")):
+            d = dict(vorlage=typ, sensoren=sensoren)
+            for hell in (False, True):
+                with self.subTest(typ=typ, hell=hell):
+                    bg = "#ecf7ff" if hell else "#132942"
+                    bild = Image.new("RGB", (3400, 1166), bg)
+                    tafel = dashboard.Tafel(bild, hell)
+                    with patch.object(tafel, "text", wraps=tafel.text) as text:
+                        tafel.fluss(d, {"werte": {"sensor.a": 2, "sensor.b": 2}})
+                    self.assertIn("2,00 " + einheit, [c.args[2] for c in text.call_args_list
+                                                       if c.args[0] == 1700 and c.args[1] < 300])
+                    # Die Mitte bleibt frei, die Bänder zeigen mehrere Helligkeitsstufen.
+                    self.assertEqual(bild.getpixel((1700, 580)), bild.getpixel((0, 0)))
+                    for x in (1200, 2200):
+                        self.assertGreater(len({bild.getpixel((x, y)) for y in range(500, 650)}), 10)
+
+    def test_fluss_ohne_bilanz(self):
+        d = dict(vorlage="leistung", sensoren=[dict(id="a", name="A", seite="ein"),
+                                               dict(id="b", name="B", seite="aus")])
+        tafel = dashboard.Tafel(Image.new("RGB", (3400, 1166)), False)
+        with patch.object(tafel, "_flussband") as band:
+            for n in (None, 3):
+                tafel.fluss(d, {"werte": {"a": 2, "b": n}})
+            band.assert_not_called()
+
     @patch("app.ha._holen")
     def test_nacht(self, abruf):
         jetzt = datetime(2026, 1, 2, 20).astimezone()

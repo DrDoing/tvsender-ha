@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.1 – Energiefluss auf dem Fernseher
+
+- „Energiefluss jetzt“ und „Energiefluss heute“ zeigen die Summe oberhalb der Bilanz. Schmalere, halbtransparente Bänder in Pastellfarben mit feinen Längslinien lassen den Hintergrund durchscheinen.
+- Auf hellem Eisglas sind die Farben für bessere Lesbarkeit abgedunkelt. Kleine positive Flüsse bleiben sichtbar.
+
 ## 0.18.0 – Live-Dashboards
 
 - „Meine Dashboards“ verwaltet wiederverwendbare Vorlagen für Temperaturkarten, Temperaturverlauf, Wetter, Vorhersage sowie aktuelle und tägliche Energieflüsse. Änderungen gelten für alle Verwendungen. Kopien sind unabhängig.
