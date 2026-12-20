@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.19.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.19.1**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -95,9 +95,11 @@ tvsender-ha zeichnet das Bild selbst: Hintergrund des Themas, in der Mitte das n
 
 ## Latenztest im Heimnetz
 
-Im Themeneditor bei einem eigenen Kanal „Latenztest am TS-Ausgang“ einschalten und speichern. Die nächste Verbindung mit `/live/tv/tv/<nr>.ts` liefert direkt MPEG-TS mit H.264 in 1280 × 720 bei 25 Bildern/s und AAC. Der normale HLS-Ablauf bleibt verfügbar. Zum Zurückschalten den Test deaktivieren und den Player neu verbinden. Maximal zwei gleichzeitige Testverbindungen mit je eigenem Software-Encoder und rund 6 Mbit/s.
+Im Themeneditor bei einem eigenen Kanal „Latenztest am TS-Ausgang“ einschalten und speichern. Die nächste Verbindung mit `/live/tv/tv/<nr>.ts` liefert direkt MPEG-TS mit H.264 in 1280 × 720 bei 25 Bildern/s und AAC. Der normale HLS-Ablauf bleibt verfügbar. Zum Zurückschalten den Test deaktivieren und den Player neu verbinden. Maximal zwei gleichzeitige Testverbindungen mit je eigenem Software-Encoder und standardmäßig 6 Mbit/s.
 
-Alle zwei Sekunden beginnen ein heller Balken und ein leiser 880-Hz-Ton für 120 ms. Die Uhr zeigt die lokale Serverzeit zu Beginn der Bilderzeugung. Für automatische Messungen enthält die untere Zeile 48 Felder, von links jeweils niedrigstes Bit zuerst. Die ersten 16 Bits kodieren die Bildnummer, die folgenden 32 Bits die Unixzeit in Millisekunden modulo 2³². Die Mittelpunkte liegen bei x = 74 + 24 × i, y = 640. `/zeit.json` liefert `unix_ms` für den Zeitabgleich. Für die tatsächliche Latenz am Gerät Bildschirm und Lautsprecher separat messen.
+Für einen Vergleich pro Rate neu verbinden, z. B. mit `/live/tv/tv/<nr>.ts?mbit=12`. Erlaubt sind 2, 6, 12 und 24 Mbit/s. Die Rate gilt für den gesamten Transportstrom einschließlich Füllpaketen. Das Messbild zeigt die gewählte Rate. Der HTTP-Header `X-TS-Bitrate` nennt den Sollwert in Bit/s.
+
+Alle vier Sekunden beginnen ein 200 ms langer Lichtimpuls und ein weich ausklingender Zweiklang (392 und 587,33 Hz). Die Uhr zeigt die lokale Serverzeit zu Beginn der Bilderzeugung. Für automatische Messungen enthält die untere Zeile 48 Felder, von links jeweils niedrigstes Bit zuerst. Die ersten 16 Bits kodieren die Bildnummer, die folgenden 32 Bits die Unixzeit in Millisekunden modulo 2³². Die Mittelpunkte liegen bei x = 74 + 24 × i, y = 640. `/zeit.json` liefert `unix_ms` für den Zeitabgleich. Für die tatsächliche Latenz am Gerät Bildschirm und Lautsprecher separat messen.
 
 ## Verwaltung
 

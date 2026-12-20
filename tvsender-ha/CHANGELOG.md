@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.1 – Bitratenvergleich
+
+- Der TS-Latenztest unterstützt 2, 6, 12 und 24 Mbit/s je Verbindung. Die gewählte Rate erscheint im Bild. Ohne Parameter bleiben es 6 Mbit/s.
+- Alle vier Sekunden erklingt ein leiser, weich ausklingender Zweiklang mit einem Lichtimpuls.
+
 ## 0.19.0 – Latenztest
 
 - Eigene Themenkanäle können am TS-Ausgang ein direkt kodiertes Messbild mit Millisekundenuhr, Bildzähler und Testton senden. HLS und die bisherigen Programme bleiben unverändert.
