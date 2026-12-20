@@ -100,6 +100,8 @@ class Themen:
                            "balken": thema.get("balken", True), "eigener_kanal": thema.get("eigener_kanal", False),
                            "hintergrund": bool(self._mit_pfad(tid)["hintergrund_pfad"]),
                            "format": self._format(tid, thema)}
+                if thema.get("latenztest"):
+                    eintrag["latenztest"] = True
                 themen.append(eintrag)
             return {"aktiv": self._stand["aktiv"], "grenzen": GRENZEN, "dashboards": copy.deepcopy(self._stand.get("dashboards", {})), "themen": themen}
 
@@ -170,6 +172,7 @@ class Themen:
             else:
                 thema = {"hintergrund": "", "original": "", "lage": 0.5, "oben": [], "unten": [],
                          "radio": None, "lautstaerke": LAUTSTAERKE}
+            thema.pop("latenztest", None)
             thema["name"] = name
             self._stand["themen"][tid] = thema
             self._speichern()
@@ -203,6 +206,10 @@ class Themen:
                         raise ThemenFehler("Bitte ein vorhandenes Dashboard auswählen")
             if "design" in daten:
                 neu["design"] = design_pruefen(daten["design"])
+            if "latenztest" in daten:
+                if type(daten["latenztest"]) is not bool:
+                    raise ThemenFehler("Latenztest erwartet einen Schalter")
+                neu["latenztest"] = daten["latenztest"]
             for schalter in ("balken", "eigener_kanal"):
                 if schalter in daten:
                     neu[schalter] = bool(daten[schalter])

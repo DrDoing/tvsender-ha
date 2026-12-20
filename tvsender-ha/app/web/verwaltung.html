@@ -246,6 +246,7 @@
             <div class="ablaufgruppe"><h4>Kanalkonfiguration</h4>
               <label class="themencheck"><input type="checkbox" id="eigenerkanal"><span>Als eigener Kanal<small>Läuft unabhängig vom Live-Kanal.</small></span></label>
               <div id="kanaloptionen" hidden>
+                <label class="themencheck"><input type="checkbox" id="latenztest"><span>Latenztest am TS-Ausgang<small>Uhr mit Millisekunden und Testton statt Programm bei neuen .ts-Verbindungen. HLS bleibt unverändert.</small></span></label>
                 <label class="feld">Kanalnummer<input id="kanalnummer" type="number" min="3" step="1" placeholder="Automatisch"></label>
                 <div class="feld">Kanalkennung<output id="kanalkennung"></output></div>
                 <span id="kanalhinweis">Leer lassen, um die Nummer automatisch zu vergeben oder die bisherige zu behalten.</span>
@@ -453,7 +454,7 @@ function editorZustand() {
   return {design: designLesen($("design")), name: $("ename").value, oben: rohwerte("oben"), unten: rohwerte("unten"), radio,
           lautstaerke: $("lautstaerke").value, hoehe_oben: $("hoehe_oben").value, hoehe_unten: $("hoehe_unten").value,
           ablauf: ablaufLesen(), ueberblendung_s: $("ueberblendung").value, balken: $("balken").checked,
-          eigener_kanal: $("eigenerkanal").checked, kanalnummer: $("kanalnummer").value};
+          latenztest: $("latenztest").checked, eigener_kanal: $("eigenerkanal").checked, kanalnummer: $("kanalnummer").value};
 }
 function historieEintragen() {
   clearTimeout(historieTimer);
@@ -500,6 +501,7 @@ function historieSchritt(richtung) {
     vorschauKarte = $("ablauf").children[vorschauNr] || $("ablauf").firstElementChild;
     $("ueberblendung").value = zustand.ueberblendung_s;
     $("balken").checked = zustand.balken;
+    $("latenztest").checked = !!zustand.latenztest;
     $("eigenerkanal").checked = zustand.eigener_kanal;
     $("kanalnummer").value = zustand.kanalnummer;
     radio = zustand.radio; $("lautstaerke").value = zustand.lautstaerke;
@@ -522,7 +524,7 @@ $("editor").addEventListener("keydown", ev => {
 });
 const verwerfen = () => !geaendert || confirm("Die Änderungen an diesem Thema sind nicht gespeichert. Verwerfen?");
 $("editor").addEventListener("input", ev => {
-  if (ev.target.matches("#design input, #design select, #ename, .wert input, #lautstaerke, #ablauf select, #ablauf input, #ueberblendung, #balken, #eigenerkanal, #kanalnummer")) markieren();
+  if (ev.target.matches("#design input, #design select, #ename, .wert input, #lautstaerke, #ablauf select, #ablauf input, #ueberblendung, #balken, #eigenerkanal, #latenztest, #kanalnummer")) markieren();
 });
 window.addEventListener("beforeunload", ev => { if (geaendert) { ev.preventDefault(); ev.returnValue = ""; } });
 
@@ -1037,6 +1039,7 @@ function oeffnen(id) {
   ablaufNummern();
   $("ueberblendung").value = t.ueberblendung_s ?? 2;
   $("balken").checked = t.balken !== false;
+  $("latenztest").checked = !!t.latenztest;
   $("eigenerkanal").checked = !!t.eigener_kanal;
   $("kanalnummer").value = t.kanalnummer ?? "";
   kanalZeigen();
@@ -1071,7 +1074,7 @@ async function themaSpeichern() {
                                               hoehe_oben: Number($("hoehe_oben").value),
                                               hoehe_unten: Number($("hoehe_unten").value),
                                               ablauf: ablaufLesen(), ueberblendung_s: Number($("ueberblendung").value),
-                                              balken: $("balken").checked, eigener_kanal: $("eigenerkanal").checked,
+                                              balken: $("balken").checked, latenztest: $("latenztest").checked, eigener_kanal: $("eigenerkanal").checked,
                                               kanalnummer: $("eigenerkanal").checked && $("kanalnummer").value !== "" && nr !== bisher ? nr : null});
     await themenLaden();
     if (offen !== id) return;

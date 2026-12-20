@@ -254,6 +254,13 @@ class ThemenKanal(Live):
         except ValueError:
             return self.tid
 
+    @property
+    def latenztest(self):
+        try:
+            return self.themen.holen(self.tid).get("latenztest", False)
+        except ValueError:
+            return False
+
     def starten(self, thema, dauer_min) -> dict:
         return super().starten(self.tid, dauer_min)
 

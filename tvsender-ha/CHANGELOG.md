@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.0 – Latenztest
+
+- Eigene Themenkanäle können am TS-Ausgang ein direkt kodiertes Messbild mit Millisekundenuhr, Bildzähler und Testton senden. HLS und die bisherigen Programme bleiben unverändert.
+- Die Serverzeit ist für Vergleichsmessungen im Heimnetz über `/zeit.json` abrufbar.
+
 ## 0.18.1 – Energiefluss auf dem Fernseher
 
 - „Energiefluss jetzt“ und „Energiefluss heute“ zeigen die Summe oberhalb der Bilanz. Schmalere, halbtransparente Bänder in Pastellfarben mit feinen Längslinien lassen den Hintergrund durchscheinen.

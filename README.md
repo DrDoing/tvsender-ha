@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.18.1**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.19.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -92,6 +92,12 @@ Hinweise für den Hisense Canvas (VIDAA): DLNA weckt ihn auch aus dem Kunst-Modu
 ## Kanal „Live“
 
 tvsender-ha zeichnet das Bild selbst: Hintergrund des Themas, in der Mitte das neueste Kamerabild von liview-ha (`latest-any.jpg`, nachts also grau; mit älteren liview-ha-Versionen das letzte Farbbild `latest.jpg`), oben und unten Balken mit Uhr (Stunden und Minuten), Datum und Werten aus Home Assistant, dazu auf Wunsch ein Radiosender als Ton. Gezeichnet wird einmal pro Sekunde, kodiert auf der Grafikeinheit (VAAPI, `h264_vaapi`); ohne Grafikeinheit mit libx264. Der Kanal rechnet nur, solange jemand zuschaut, und endet 2 min nach dem letzten Abruf. Wie jeder HLS-Strom läuft er am Fernseher etwa 14 s hinter der Wirklichkeit, deshalb zeigt die Uhr keine Sekunden.
+
+## Latenztest im Heimnetz
+
+Im Themeneditor bei einem eigenen Kanal „Latenztest am TS-Ausgang“ einschalten und speichern. Die nächste Verbindung mit `/live/tv/tv/<nr>.ts` liefert direkt MPEG-TS mit H.264 in 1280 × 720 bei 25 Bildern/s und AAC. Der normale HLS-Ablauf bleibt verfügbar. Zum Zurückschalten den Test deaktivieren und den Player neu verbinden. Maximal zwei gleichzeitige Testverbindungen mit je eigenem Software-Encoder und rund 6 Mbit/s.
+
+Alle zwei Sekunden beginnen ein heller Balken und ein leiser 880-Hz-Ton für 120 ms. Die Uhr zeigt die lokale Serverzeit zu Beginn der Bilderzeugung. Für automatische Messungen enthält die untere Zeile 48 Felder, von links jeweils niedrigstes Bit zuerst. Die ersten 16 Bits kodieren die Bildnummer, die folgenden 32 Bits die Unixzeit in Millisekunden modulo 2³². Die Mittelpunkte liegen bei x = 74 + 24 × i, y = 640. `/zeit.json` liefert `unix_ms` für den Zeitabgleich. Für die tatsächliche Latenz am Gerät Bildschirm und Lautsprecher separat messen.
 
 ## Verwaltung
 

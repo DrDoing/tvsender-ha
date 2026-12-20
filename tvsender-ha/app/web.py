@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl
 
-from . import xtream
+from . import direkt, xtream
 from .themen import ThemenFehler
 
 log = logging.getLogger("tv_sender.web")
@@ -61,6 +61,8 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                 return self._verwaltung(pfad)
             if pfad.startswith(STEUERUNG):
                 return self._steuerung(pfad, None)
+            if pfad == "/zeit.json":
+                return self._json({"unix_ms": time.time_ns() // 1_000_000})
             if pfad in xtream.API:
                 parameter = {**dict(parse_qsl(abfrage)), **(formular or {})}
                 antwort = xtream.api(parameter, self._host(), sender.kanaele())
@@ -105,6 +107,8 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
             self._antwort(inhalt, typ)
 
         def _ts_strom(self, kanal) -> None:
+            if getattr(kanal, "latenztest", False):
+                return direkt.senden(self, kanal)
             kanal.benutzt()
             self.send_response(200)
             self.send_header("Content-Type", "video/mp2t")
