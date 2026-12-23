@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.19.1**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.20.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -139,6 +139,12 @@ Beispiel eines Themas (so steht es in `/data/themen.json`; eingestellt wird es i
 Ein Start über die Steuerung (`/steuerung/start`, z. B. ein Knopf im Dashboard) beginnt den Ablauf eines schon laufenden Kanals von vorn.
 
 Als Hintergrund des Themas eignet sich das Startbild des Kalenders.
+
+**Eigene Hintergrundmusik**
+Im Themeneditor über „+ MP3 hochladen“ eine Datei bis 500 MiB auswählen. Die App prüft die Datei nach dem letzten Block und speichert sie unter `/data/musik`. Alle Themen können dieselbe Datei verwenden. Das App-Backup wächst entsprechend. „Probehören“ spielt den Anfang an. Die Auswahl im Thema speichern. Die Musik wiederholt sich unabhängig von den Bildschleifen. Mit „Musik ausschalten“ lässt sich die Auswahl aufheben.
+
+**Weihnachtsmodus**
+Bei einem Kalender mit Start `12-01` im ersten Kalender-Element „25.12. bis 30.11. des Folgejahres“ wählen und speichern. Vom 1. bis 24. Dezember bleibt der reguläre Ablauf erhalten. Ab dem 25. ersetzt eine Runde alle Kalender-, Foto- und Tagesvideo-Elemente desselben Ordners an ihrer ersten Position. Die Dauer und Pausen stammen aus dem jeweils ersten Foto- und Tagesvideo-Element. Nach Türchen 24 folgen 1 bis 23 zufällige frühere Tage (Vorgabe 4). Berücksichtigt werden Tage mit Medien und beiden Kalenderstufen für die Animation. Während der Wiedergabe wird jeder verfügbare Tag einmal gezogen, bevor neu gemischt wird. Jede Runde zeigt pro Tag die Türöffnung, Fotos und Clips nach Dateiname und das vorhandene Tagesvideo. Alle Videos im Rückblick sind stumm, die Musik läuft durch. Die Vorschau zeigt den Starttag. Ab 1. Dezember verwendet der reguläre Ablauf wieder den konfigurierten Medienordner. Die Bilder für das neue Jahr müssen dort bereitliegen.
 
 **Radio:** Im Thema lässt sich ein Sender aus dem Senderverzeichnis [radio-browser.info](https://www.radio-browser.info) suchen, im Browser probehören und mit einer Lautstärke wählen. Ohne Sender hat Live eine stille Tonspur. Die Suche geht von der App aus an radio-browser.info; übertragen wird nur der Suchbegriff. Der Ton hat dieselbe Verzögerung wie das Bild. Beim ersten Start entsteht das Thema „Standard“ mit dem Hintergrundbild von liview-ha. Abgelegt wird alles unter `/data` der App und ist damit im HA-Backup.
 

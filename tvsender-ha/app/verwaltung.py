@@ -18,7 +18,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import config, gpu, ha, quelle, system
-from .kalender import Kalender, BILDER, CLIPS, erster_tag_gueltig, ordner_gueltig
+from .kalender import rueckblickzeit, vorschautag, Kalender, BILDER, CLIPS, erster_tag_gueltig, ordner_gueltig
 from .sender import gruppe
 from .protokoll import PUFFER
 from .szene import GROESSE, Szene, cover, speicher_freigeben
@@ -204,13 +204,14 @@ class Verwaltung:
                 return None
             kalender = Kalender(config.MEDIEN, ordner, config.DATEN / "kalender_tueren.json")
             try:
-                tag = kalender.tag(datetime.now().date(), erster)
+                tag = vorschautag(kalender, datetime.now().date(), erster, parameter.get("weihnachten"))
                 if art == "kalender":
                     pfad = kalender.stufen().get(tag)
                 elif art == "tagesvideo":
                     pfad = kalender.tagesvideo(tag)
                 else:
-                    tage = [tag] if parameter.get("tage") != "bisher" else list(range(1, tag + 1))
+                    rueckblick = parameter.get("weihnachten") == "rueckblick" and rueckblickzeit(datetime.now().date())
+                    tage = [tag] if rueckblick or parameter.get("tage") != "bisher" else list(range(1, tag + 1))
                     pfad = next(iter(kalender.fotos(tage)), None)
             except (OSError, ValueError):
                 return None
@@ -270,6 +271,12 @@ class Verwaltung:
                 raise ThemenFehler("Bitte ein Dashboard auswählen")
             design, innen, info = dashboard.optionen(thema, element, d)
             daten = dashboard_daten.laden(d, datetime.now().astimezone())
+        if art in ("kalender", "fotos", "tagesvideo") and any(
+                e.get("typ") == "kalender" and e.get("ordner") == element.get("ordner")
+                and e.get("weihnachten") == "rueckblick" for e in ablauf):
+            element["weihnachten"] = "rueckblick"
+            if rueckblickzeit(datetime.now().date()):
+                element["tage"] = "heute"
         if art in ("fotos", "tagesvideo"):
             element["erster"] = next((e["erster_tag"] for e in ablauf if e.get("typ") == "kalender" and e.get("ordner") == element.get("ordner") and isinstance(e.get("erster_tag"), str) and erster_tag_gueltig(e["erster_tag"])), "12-01")
         mini = self.ablauf_mini(tid, element) if art in ("video", "fotos", "tagesvideo") else None
@@ -312,7 +319,9 @@ class Verwaltung:
     def _kalender_vorschau(self, element: dict):
         """Kalenderbild von heute (Tuerchen des Tages offen), None ohne Bild."""
         kalender = Kalender(config.MEDIEN, element.get("ordner", ""), config.DATEN / "kalender_tueren.json")
-        pfad = kalender.stufen().get(kalender.tag(datetime.now().date(), element.get("erster_tag", "12-01")))
+        tag = vorschautag(kalender, datetime.now().date(), element.get("erster_tag", "12-01"),
+                          element.get("weihnachten"))
+        pfad = kalender.stufen().get(tag)
         if not pfad:
             return None
         try:

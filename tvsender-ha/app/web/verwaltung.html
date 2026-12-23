@@ -253,13 +253,19 @@
               </div>
             </div>
           </div></details>
-          <details class="themenkarte radiokarte" open><summary class="themenkopf">Radio <span id="radiostatus" class="zaehler"></span></summary><div class="themeninhalt">
+          <details class="themenkarte radiokarte" open><summary class="themenkopf">Hintergrundmusik <span id="radiostatus" class="zaehler"></span></summary><div class="themeninhalt">
             <div class="radiostatus"><span class="radiosymbol" aria-hidden="true">♫</span><span id="radioaktuell"></span></div>
-            <div class="ablaufgruppe"><label class="feld" for="radiosuche">Sender suchen</label><div class="radiosuche"><input id="radiosuche" placeholder="z. B. SWR3"><button id="radiosuchen">Suchen</button></div>
+            <div class="ablaufgruppe">
+              <label class="feld">Eigene Musik · Endlosschleife<select id="musik"><option value="">MP3 auswählen …</option></select></label>
+              <div class="ablaufwerkzeuge"><button id="musikhoeren" disabled>▶ Probehören</button>
+              <button id="musikladen">+ MP3 hochladen</button><input id="musikdatei" type="file" accept=".mp3,audio/mpeg" hidden></div>
+              <span class="leise" id="musikinfo">Bis 500 MiB je Datei · für alle Themen verfügbar</span>
+            </div>
+            <div class="ablaufgruppe"><label class="feld" for="radiosuche">Internetradio suchen</label><div class="radiosuche"><input id="radiosuche" placeholder="z. B. SWR3"><button id="radiosuchen">Suchen</button></div>
               <span id="rhinweis" class="leise">Senderverzeichnis radio-browser.info</span><div class="zeilen" id="radioliste"></div>
             </div>
             <div class="ablaufgruppe"><label class="feld" for="lautstaerke">Lautstärke</label><div class="radiolaut"><input type="range" id="lautstaerke" min="0" max="100" step="5"><output id="lautwert"></output></div>
-              <div class="ablaufwerkzeuge"><button id="radioaus">Kein Radio</button><button id="probeaus" hidden>■ Probe beenden</button></div><audio id="probe" preload="none"></audio>
+              <div class="ablaufwerkzeuge"><button id="radioaus">Musik ausschalten</button><button id="probeaus" hidden>■ Probe beenden</button></div><audio id="probe" preload="none"></audio>
             </div>
           </div></details>
         </div>
@@ -361,7 +367,7 @@ async function stand() {
     (s.live.programm ? zeile("Ablauf", `${esc(s.live.programm.nr)}/${esc(s.live.programm.von)} ${esc(s.live.programm.abschnitt)}` +
       (s.live.programm.blende ? " (Überblendung)" : "") +
       (s.live.programm.video_stockt ? ` <span class="nein">Video stockte ${esc(s.live.programm.video_stockt)}×</span>` : "")) : "") +
-    (s.live.radio ? zeile("Radio", s.live.radio.sender
+    (s.live.radio ? zeile("Hintergrundmusik", s.live.radio.sender
       ? esc(s.live.radio.sender) + (s.live.radio.laeuft ? ' <span class="ja">empfängt</span>'
         : ' <span class="nein">' + esc(s.live.radio.fehler || "verbindet …") + "</span>")
       : "aus (Stille)") : "") +
@@ -613,6 +619,10 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
     `<div class="kal ablaufgruppe"><h4>Medienquelle & Wiedergabe</h4><div class="ablauffelder"><label class="feld">Ordner unter /media/<input class="ordner" placeholder="adventskalender" value="${esc(e.ordner || "")}"></label>` +
     `<label class="tvp feld">Vollbild davor/danach (s)<input class="tpause" type="number" min="0" max="30" step="0.5" value="${Number(e.pause_s ?? 2)}"></label>` +
     `<label class="kaltag feld">Erster Tag<input class="erster" placeholder="12-01" value="${esc(e.erster_tag || "12-01")}"></label></div>` +
+    `<div class="weihnacht"><div class="ablauffelder"><label class="feld">Weihnachtsmodus<select class="fest">
+      <option value="aus">Aus · bisheriger Ablauf</option><option value="rueckblick" ${e.weihnachten === "rueckblick" ? "selected" : ""}>25.12. bis 30.11. des Folgejahres</option></select></label>
+      <label class="feld">Zufällige Folgetage<input type="number" min="1" max="23" class="zufallstage" value="${esc(String(e.zufallstage ?? 4))}"></label></div>
+      <p class="leise">Ersetzt alle Kalender-, Foto- und Tagesvideo-Elemente dieses Ordners. Jede Runde beginnt mit Türchen 24. Am 1. Dezember beginnt der reguläre Adventskalender. Pro Tag folgen Türöffnung, Fotos, stumme Clips und stummes Tagesvideo. Die Musik läuft durch.</p></div>` +
     `<div class="fot ablauffelder" style="margin-top:10px"><label class="feld">Tage<select class="tage">${optionen({heute: "von heute", bisher: "alle bis heute"}, e.tage || "heute")}</select></label>` +
     `<label class="feld">Clip-Ton<select class="clipton">${optionen({heute: "nur am aktuellen Tag", immer: "immer", aus: "aus"}, e.clip_ton || "heute")}</select></label>` +
     `<label class="feld">Je Foto (s)<input class="fdauer" type="number" min="1" max="600" value="${Number(e.dauer || 8)}"></label>` +
@@ -671,7 +681,7 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
       const ordner = q("ordner").value.trim();
       const kalender = [...$("ablauf").children].find(k => k.querySelector(".typ").value === "kalender" && k.querySelector(".ordner").value.trim() === ordner);
       const erster = typ === "kalender" ? q("erster").value : kalender?.querySelector(".erster").value || "12-01";
-      url = `verwaltung/themen/${offen}/mini.jpg?` + new URLSearchParams({typ, ordner, erster, tage: q("tage").value});
+      url = `verwaltung/themen/${offen}/mini.jpg?` + new URLSearchParams({typ, ordner, erster, tage: q("tage").value, weihnachten: kalender?.querySelector(".fest").value || "aus"});
     }
     if (url === miniURL) { medienZeichnen(); return; }
     miniURL = url;
@@ -711,6 +721,8 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
     z.querySelector(".schnitttext").textContent = `Beschnitt oben ${oben} px · unten ${beschnitt - oben} px`;
     z.querySelector(".kal").hidden = typ !== "kalender" && typ !== "fotos" && typ !== "tagesvideo";
     z.querySelector(".tvp").hidden = typ !== "tagesvideo";
+    q("zufallstage").disabled = q("fest").value === "aus";
+    z.querySelector(".weihnacht").hidden = typ !== "kalender";
     z.querySelector(".kaltag").hidden = typ !== "kalender";
     z.querySelector(".fot").hidden = typ !== "fotos";
     z.querySelector(".wechsel").hidden = z.querySelector(".tage").value !== "bisher";
@@ -728,6 +740,7 @@ function ablaufZeile(e = {typ: "kamera", dauer: 30}, aufgeklappt = false) {
   z.querySelector(".ansicht").onchange = zeigen;
   schnitt.oninput = () => { anteil = beschnitt ? Number(schnitt.value) / beschnitt : 0.5; zeigen(); };
   z.querySelector(".auswahl").onchange = zeigen;
+  q("fest").onchange = zeigen;
   z.querySelector(".tage").onchange = zeigen;
   $("ablauf").append(z);
   zeigen();
@@ -749,7 +762,8 @@ function ablaufLesen() {
   return [...$("ablauf").children].map(z => {
     const typ = z.querySelector(".typ").value, ordner = z.querySelector(".ordner").value.trim();
     if (typ === "dashboard") return dashboardLesen(z);
-    if (typ === "kalender") return {typ, ordner, erster_tag: z.querySelector(".erster").value.trim()};
+    if (typ === "kalender") return {typ, ordner, erster_tag: z.querySelector(".erster").value.trim(),
+      weihnachten: z.querySelector(".fest").value, zufallstage: Number(z.querySelector(".zufallstage").value)};
     if (typ === "tagesvideo") return {typ, ordner, pause_s: Number(z.querySelector(".tpause").value)};
     if (typ === "fotos") return {typ, ordner, tage: z.querySelector(".tage").value,
                                  clip_ton: z.querySelector(".clipton").value,
@@ -787,12 +801,51 @@ async function serienLaden() {
 }
 
 // --- Radio --------------------------------------------------------------------
+let titel = [];
+async function musikLaden() {
+  const r = await fetch("verwaltung/musik");
+  if (!r.ok) throw new Error("Musikbibliothek nicht erreichbar");
+  titel = (await r.json()).titel;
+  $("musik").replaceChildren(new Option("MP3 auswählen …", ""), ...titel.map(t => new Option(t.name, t.musik)));
+  radioZeigen();
+}
+function musikWaehlen(t) {
+  probe(null);
+  if (t) { radio = t; markieren(); }
+  radioZeigen();
+}
+$("musik").onchange = () => musikWaehlen(titel.find(t => t.musik === $("musik").value));
+$("musikhoeren").onclick = () => probe("verwaltung/musik/probe?id=" + encodeURIComponent(radio.musik));
+$("musikladen").onclick = () => $("musikdatei").click();
+$("musikdatei").onchange = async ev => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  ev.target.value = "";
+  const ursprung = offen;
+  $("musikladen").disabled = true;
+  try {
+    const {id} = await post("verwaltung/musik", {name: f.name, groesse: f.size});
+    const block = 4 * 1024 * 1024;
+    let neu;
+    for (let i = 0; i < f.size; i += block) {
+      melden("musikinfo", f.name + " · " + Math.floor(100 * i / f.size) + " %");
+      neu = await post("verwaltung/musik/" + id + "/" + i, f.slice(i, i + block), "application/octet-stream");
+    }
+    await musikLaden();
+    if (offen === ursprung) musikWaehlen(neu);
+    melden("musikinfo", f.name + " hochgeladen · Auswahl im Thema speichern");
+  } catch (e) { melden("musikinfo", e.message, true); }
+  finally { $("musikladen").disabled = false; }
+};
+
 function radioZeigen() {
   $("radioaktuell").innerHTML = radio
     ? `<b>${esc(radio.name)}</b> <span class="leise">${esc([radio.codec, radio.bitrate ? radio.bitrate + " kbit/s" : "", radio.land].filter(x => x).join(" · "))}</span>`
-    : '<b>Kein Radio</b><span class="leise">Live läuft mit Stille</span>';
-  $("radiostatus").textContent = radio ? "Sender gewählt" : "Stille";
+    : '<b>Keine Hintergrundmusik</b><span class="leise">Live läuft mit Stille</span>';
+  $("radiostatus").textContent = radio?.musik ? "MP3" : radio ? "Radio" : "Stille";
   $("radioaus").disabled = !radio;
+  $("musik").value = radio?.musik || "";
+  $("musikhoeren").disabled = !radio?.musik;
 }
 
 function lautZeigen() { $("lautwert").textContent = $("lautstaerke").value + " %"; $("probe").volume = $("lautstaerke").value / 100; }
@@ -827,12 +880,13 @@ $("radioliste").onclick = ev => {
   if (!b) return;
   if (b.dataset.probe) probe(treffer[b.dataset.probe].url);
   if (b.dataset.waehlen) {
+    probe(null);
     radio = treffer[b.dataset.waehlen];
     radioZeigen(); markieren();
     $("radioliste").innerHTML = ""; melden("rhinweis", "gewählt – zum Übernehmen „Speichern“");
   }
 };
-$("radioaus").onclick = () => { radio = null; radioZeigen(); markieren(); };
+$("radioaus").onclick = () => { probe(null); radio = null; radioZeigen(); markieren(); };
 
 $("themen").onclick = async ev => {
   const knopf = ev.target.closest("button[data-tun]");
@@ -1044,6 +1098,7 @@ function oeffnen(id) {
   $("kanalnummer").value = t.kanalnummer ?? "";
   kanalZeigen();
   radio = t.radio || null;
+  musikLaden().catch(e => melden("musikinfo", e.message, true));
   $("lautstaerke").value = t.lautstaerke ?? 50;
   $("radioliste").innerHTML = ""; $("radiosuche").value = "";
   melden("rhinweis", "Senderverzeichnis radio-browser.info");

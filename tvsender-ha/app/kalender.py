@@ -14,6 +14,7 @@ wird unter /data zwischengespeichert. Der Tag ergibt sich aus dem Datum und dem 
 import json
 import logging
 import re
+import random
 import threading
 from datetime import date
 from pathlib import Path
@@ -187,3 +188,61 @@ def _unterschied(a: Path, b: Path) -> tuple[int, int, int, int] | None:
     x0, x1 = np.percentile(xs, [1, 99])
     y0, y1 = np.percentile(ys, [1, 99])
     return int(x0 * k), int(y0 * k), int(x1 * k), int(y1 * k)
+
+
+def rueckblickzeit(heute: date) -> bool:
+    return heute.month != 12 or heute.day >= 25
+
+
+def vorschautag(kalender, heute, erster, modus):
+    if modus == "rueckblick" and rueckblickzeit(heute) and 24 in kalender.stufen():
+        return 24
+    return kalender.tag(heute, erster)
+
+
+def weihnachtsablauf(ablauf, heute, vorrat):
+    """Ersetzt je Ordner alle Kalenderblöcke durch eine gemeinsame Runde."""
+    if not rueckblickzeit(heute):
+        vorrat.clear()
+        return ablauf
+    gruppen = {}
+    for e in ablauf:
+        if e.get("typ") == "kalender" and e.get("weihnachten") == "rueckblick":
+            gruppen.setdefault(e["ordner"], e)
+    if not gruppen:
+        return ablauf
+    from . import config
+    ersatz = {}
+    for ordner, eintrag in gruppen.items():
+        kal = Kalender(config.MEDIEN, ordner, config.DATEN / "kalender_tueren.json")
+        stufen = kal.stufen()
+        letzter = 24
+        erster = eintrag.get("erster_tag", "12-01")
+        if letzter not in stufen:
+            continue
+        kandidaten = {t for t in stufen if 0 < t < letzter and t - 1 in stufen
+                      and (kal.fotos([t]) or kal.tagesvideo(t))}
+        rest = vorrat.setdefault(ordner, [])
+        rest[:] = [t for t in rest if t in kandidaten]
+        tage = [letzter]
+        for _ in range(min(len(kandidaten), eintrag.get("zufallstage", 4))):
+            if not rest:
+                # Bereits in dieser Runde gezeigte Tage erst später erneut ziehen.
+                rest.extend(random.sample(sorted(kandidaten), len(kandidaten)))
+                rest.sort(key=lambda t: t not in tage)
+            tage.append(rest.pop())
+
+        def vorlage(typ):
+            return next((e for e in ablauf if e.get("ordner") == ordner and e["typ"] == typ),
+                        {"typ": typ, "ordner": ordner})
+        fotos = dict(vorlage("fotos"), tage="heute", clip_ton="aus")
+        ersatz[ordner] = [dict(e, spieltag=t, erster_tag=erster) for t in tage
+                          for e in (eintrag, fotos, vorlage("tagesvideo"))]
+    neu = []
+    for e in ablauf:
+        if e.get("typ") in ("kalender", "fotos", "tagesvideo") and e.get("ordner") in ersatz:
+            neu.extend(ersatz[e["ordner"]])
+            ersatz[e["ordner"]] = []
+        else:
+            neu.append(e)
+    return neu

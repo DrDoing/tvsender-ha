@@ -132,6 +132,28 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                     return self._json(verwaltung.probe(_json_lesen(koerper)))
                 except ThemenFehler as fehler:
                     return self._json({"fehler": str(fehler)}, 400)
+            if pfad.startswith(VERWALTUNG + "musik"):
+                from . import musik
+                import subprocess
+                route = pfad[len(VERWALTUNG + "musik"):]
+                try:
+                    if not route and koerper is None:
+                        return self._json({"titel": musik.liste()})
+                    if not route:
+                        daten = _json_lesen(koerper)
+                        return self._json(musik.beginn(daten.get("name"), daten.get("groesse")))
+                    if route == "/probe" and koerper is None:
+                        with musik.datei(self._abfrage.get("id")).open("rb") as f:
+                            return self._antwort(f.read(4 * 1024**2), "audio/mpeg")
+                    teil = re.fullmatch(r"/([a-f0-9]{16})/([0-9]{1,9})", route)
+                    if teil and koerper is not None:
+                        return self._json(musik.block(teil[1], int(teil[2]), koerper))
+                    return self.send_error(404)
+                except (ValueError, ThemenFehler) as fehler:
+                    return self._json({"fehler": str(fehler)}, 400)
+                except (OSError, subprocess.TimeoutExpired):
+                    log.exception("Musikbibliothek")
+                    return self._json({"fehler": "Musikdatei konnte nicht verarbeitet werden"}, 500)
             if pfad == VERWALTUNG + "radio":
                 return self._json(verwaltung.radio_suche(getattr(self, "_abfrage", {}).get("suche", "")))
             if pfad.startswith(VERWALTUNG + "themen") or pfad == VERWALTUNG + "entitaeten":

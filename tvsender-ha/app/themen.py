@@ -454,7 +454,14 @@ def _kalender_element(e: dict, nr: int) -> dict:
         erster = str(e.get("erster_tag") or "12-01").strip()
         if not erster_tag_gueltig(erster):
             raise ThemenFehler(f"Ablauf, Element {nr}: erster Tag als MM-TT, z. B. 12-01")
-        return {"typ": "kalender", "ordner": ordner, "erster_tag": erster}
+        element = {"typ": "kalender", "ordner": ordner, "erster_tag": erster}
+        modus = e.get("weihnachten", "aus")
+        if modus != "aus":
+            anzahl = e.get("zufallstage", 4)
+            if modus != "rueckblick" or erster != "12-01" or type(anzahl) != int or not 1 <= anzahl <= 23:
+                raise ThemenFehler(f"Ablauf, Element {nr}: Weihnachtsmodus benötigt Start 12-01 und 1 bis 23 Zufallstage")
+            element.update(weihnachten=modus, zufallstage=anzahl)
+        return element
     if e["typ"] == "tagesvideo":
         return {"typ": "tagesvideo", "ordner": ordner,
                 "pause_s": round(max(0.0, min(30.0, float(e.get("pause_s", 2) or 0))), 1)}
@@ -474,6 +481,12 @@ def _radio(radio) -> dict | None:
         return None
     if not isinstance(radio, dict):
         raise ThemenFehler("Radio: Objekt erwartet")
+    if "musik" in radio:
+        from . import musik
+        try:
+            return musik.quelle(musik.datei(radio["musik"]))
+        except ValueError as fehler:
+            raise ThemenFehler(str(fehler)) from fehler
     url = str(radio.get("url") or "").strip()
     if not url.startswith(("http://", "https://")) or len(url) > 500:
         raise ThemenFehler("Radio: Adresse muss mit http:// oder https:// beginnen")

@@ -78,6 +78,8 @@ class Radio:
     def einstellen(self, radio: dict | None, lautstaerke) -> None:
         """Sender des Themas; None = Stille. Ein Wechsel startet den Empfang neu."""
         url = (radio or {}).get("url") or None
+        if (radio or {}).get("musik"):
+            url = "musik:" + radio["musik"]
         try:
             lautstaerke = max(0, min(100, int(lautstaerke)))
         except (TypeError, ValueError):
@@ -87,6 +89,7 @@ class Radio:
             if wunsch == self._wunsch:
                 return
             self._wunsch = wunsch
+            self._puffer.clear()
             self.zustand.update(sender=(radio or {}).get("name") if url else None, url=url)
         self._dekoder_beenden()  # der Empfangsfaden startet mit den neuen Werten
 
@@ -197,10 +200,19 @@ class Radio:
             pause = min(pause * 2, NEUSTART_MAX_S)
 
     def _dekodieren(self, url: str, lautstaerke: int) -> None:
+        if url.startswith("musik:"):
+            from . import musik
+            try:
+                url = str(musik.datei(url[6:]))
+            except ValueError as fehler:
+                self.zustand.update(laeuft=False, fehler=str(fehler))
+                return
+            optionen = ["-re", "-stream_loop", "-1", "-f", "mp3"]
+        else:
+            optionen = ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "10",
+                        "-rw_timeout", "15000000", "-user_agent", "tvsender-ha"]
         befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-                  "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "10",
-                  "-rw_timeout", "15000000", "-user_agent", "tvsender-ha",
-                  "-i", url, "-vn", "-af", f"volume={lautstaerke / 100:.2f}",
+                  *optionen, "-i", url, "-vn", "-af", f"volume={lautstaerke / 100:.2f}",
                   "-f", "s16le", "-ar", str(RATE), "-ac", str(KANAELE), "pipe:1"]
         try:
             prozess = subprocess.Popen(befehl, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

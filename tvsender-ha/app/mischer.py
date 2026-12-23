@@ -387,6 +387,7 @@ class Programm:
         self._i = -1
         self._akt = None
         self._blende: dict | None = None
+        self._weihnachtstage = {}
         self._ablauf_schluessel = None
         self._letzte_mitte: np.ndarray | None = None
         self._balken_gesetzt = {}  # letzte Balkenkennung je Ausgabepuffer
@@ -588,6 +589,8 @@ class Programm:
     def _aufbauen(self, ablauf: list) -> list:
         """Die Abschnitte einer Runde; Videos werden je Runde neu ausgewaehlt (neue Videos kommen dazu)."""
         from .kamera import Kamera
+        from .kalender import weihnachtsablauf
+        ablauf = weihnachtsablauf(ablauf, date.today(), self._weihnachtstage)
         abschnitte = []
         for element in ablauf:
             typ = element.get("typ")
@@ -630,7 +633,7 @@ class Programm:
              e.get("erster_tag")), "12-01")
         kalender = Kalender(config.MEDIEN, ordner, config.DATEN / "kalender_tueren.json")
         datum = date.today()
-        tag = kalender.tag(datum, erster)
+        tag = element.get("spieltag") or kalender.tag(datum, erster)
         if element["typ"] == "kalender":
             return [vollbild.KalenderAbschnitt(self, kalender, tag)]
         if element["typ"] == "tagesvideo":

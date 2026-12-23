@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.0 – Hintergrundmusik und Weihnachtsrückblick
+
+- MP3-Dateien in Blöcken hochladen, kurz probehören und pro Thema in Endlosschleife abspielen.
+- Optionaler Weihnachtsmodus vom 25. Dezember bis einschließlich 30. November. Jede Runde zeigt Türchen 24 und anschließend standardmäßig vier zufällige frühere Tage mit Fotos, stummen Clips und Tagesvideo. Ab 1. Dezember gilt wieder der reguläre Ablauf.
+
 ## 0.19.1 – Bitratenvergleich
 
 - Der TS-Latenztest unterstützt 2, 6, 12 und 24 Mbit/s je Verbindung. Die gewählte Rate erscheint im Bild. Ohne Parameter bleiben es 6 Mbit/s.
