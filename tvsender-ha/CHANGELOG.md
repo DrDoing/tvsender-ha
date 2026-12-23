@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0 – TimescaleDB-Energie und Klima
+
+- Lesender PostgreSQL-Zugang über einen eigenen Benutzer und ein Passwort in den App-Optionen.
+- TV-Dashboards für Energie, PV und MPPT, Batterie und Ladeherkunft, Wärmepumpe sowie Temperaturen.
+- Auswahl von 24 Stunden, 7 oder 30 Tagen, 12 Monaten und 5 Jahren. Datenlücken und geschätzte Ladequellen werden gekennzeichnet.
+
 ## 0.20.0 – Hintergrundmusik und Weihnachtsrückblick
 
 - MP3-Dateien in Blöcken hochladen, kurz probehören und pro Thema in Endlosschleife abspielen.

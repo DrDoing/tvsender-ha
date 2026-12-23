@@ -29,6 +29,8 @@ def main() -> None:
 
     stop = threading.Event()
     themen = Themen(config.DATEN, opts.liview_path)
+    if opts.timescale_passwort:
+        themen.timescale_vorlagen()
     live = Live(config.HLS_ROOT, stop, opts.liview_path, themen)
     # Zeitraffer wie die Serienkanaele nur bei Abruf; Live ist ein eigener Faden
     zeitraffer = Abrufkanal("zeitraffer", "Zeitraffer", 1, config.HLS_ROOT, opts.liview_path,

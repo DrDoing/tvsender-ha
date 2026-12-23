@@ -4,7 +4,17 @@ let sensorenHA = [];
 const vorlagen = {
   karten: "Temperaturen rund ums Haus", linien: "Temperaturverlauf",
   wetter: "Wetter am Haus", prognose: "Vorhersage",
-  leistung: "Energiefluss jetzt", energie: "Energiefluss heute"
+  leistung: "Energiefluss jetzt", energie: "Energiefluss heute",
+  timescale: "TimescaleDB – Energie und Klima"
+};
+const timescaleReihen = {
+  energie:"Energie – Leistung", netzenergie:"Energie – Netzbilanz",
+  pv:"PV – Stringleistungen", pv_spannung:"PV – Stringspannungen",
+  pv_ertrag:"PV – Ertrag", pv_mppt_ertrag:"PV – Ertrag je MPPT",
+  batterie:"Batterie – Ladeherkunft", batterie_leistung:"Batterie – Leistung",
+  batterie_soc:"Batterie – Ladezustand", batterie_energie:"Batterie – Energiedurchsatz",
+  batterie_temperatur:"Batterie – Temperatur", waermepumpe:"Wärmepumpe – Leistung",
+  waermepumpe_energie:"Wärmepumpe – Verbrauch", temperatur:"Temperaturverläufe"
 };
 const attribut = s => esc(s).replaceAll('"', "&quot;");
 
@@ -154,6 +164,7 @@ function dashboardEditor(id, feld, kopie, alsVerlauf = false) {
         b.className = "wahl"; b.textContent = name;
         b.onclick = () => {
           d = {vorlage, name, sensoren:[], stunden:24, feuchte:true, zeitraum:"6h", zusatz:"precipitation"};
+          if (vorlage === "timescale") Object.assign(d, {messreihe:"energie", zeitraum:"24h"});
           anzeigen();
         };
         dialog.append(b);
@@ -171,7 +182,10 @@ function dashboardEditor(id, feld, kopie, alsVerlauf = false) {
     const auswahl = (key, text, werte) => `<label class="flex">${text}<select data-key="${key}">${optionen(werte, String(d[key]))}</select></label>`;
     const check = (key, text, obj) => `<label><span><input type="checkbox" data-key="${key}" ${obj[key] ? "checked" : ""}> ${text}</span></label>`;
     let settings = "";
-    if (klima) {
+    if (typ === "timescale") {
+      settings = auswahl("messreihe", "Messwerte", timescaleReihen) +
+        auswahl("zeitraum", "Zeitraum", {"24h":"24 Stunden","7d":"7 Tage","30d":"30 Tage","12m":"12 Monate","5y":"5 Jahre"});
+    } else if (klima) {
       settings = auswahl("stunden", "Verlauf", {...(karten ? {0:"Aus"} : {}), 6:"6 Stunden", 24:"24 Stunden"});
       if (karten) settings += check("feuchte", "Luftfeuchte", d) + check("sortiert", "Nach Temperatur", d);
     } else if (fluss) {

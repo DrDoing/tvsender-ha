@@ -98,6 +98,17 @@ def gepuffert(key, dauer, abruf, hinweise, titel):
 
 def laden(d, jetzt):
     typ = d["vorlage"]
+    if typ == "timescale":
+        from . import timescale
+        hinweise = []
+        key = ("timescale", d["messreihe"], d["zeitraum"])
+        daten = gepuffert(key, 60, lambda: timescale.abfragen(d["messreihe"], d["zeitraum"], jetzt),
+                           hinweise, "TimescaleDB-Daten")
+        if daten.get("luecken"):
+            hinweise.append("Beobachtete Teilwerte / Messlücken")
+        if d["messreihe"] == "batterie":
+            hinweise.append("Ladeherkunft geschätzt")
+        return dict(timescale=daten, hinweis=" · ".join(hinweise))
     ids = tuple(s["id"] for s in d["sensoren"] if typ != "linien" or s["aktiv"])
     alle = set(ids)
     if d.get("feuchte") and typ == "karten":

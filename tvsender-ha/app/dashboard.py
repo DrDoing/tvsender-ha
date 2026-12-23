@@ -147,6 +147,72 @@ class Tafel:
             self.text(2580, y, s["name"], 63, 490, fett=s["betont"])
             self.text(3400, y, formatieren(daten["werte"].get(s["id"]), " °C"), 63, 310, c, "rm", True)
 
+    def timescale(self, daten):
+        historie = daten["timescale"]
+        if not historie or not historie["zeiten"]:
+            self.text(1700, 550, "Keine TimescaleDB-Werte verfügbar", 90, 3000, anker="mm")
+            return
+        zeiten, reihen = historie["zeiten"], historie["reihen"]
+        werte = historie["daten"]
+        einheit = historie["einheit"]
+        balken = historie["balken"]
+        zahlen = [float(werte[t][k]) for t in zeiten for k, _ in reihen
+                  if werte[t].get(k) is not None]
+        if not zahlen:
+            self.text(1700, 550, "Keine gültigen Messwerte", 90, 3000, anker="mm")
+            return
+        lo = min(0, min(zahlen)) if einheit != "°C" else min(zahlen)
+        hi = max(zahlen)
+        schritt = 10 ** math.floor(math.log10(max((hi-lo)/5, .001)))
+        lo = math.floor(lo/schritt)*schritt
+        hi = max(lo+5*schritt, math.ceil(hi/schritt)*schritt)
+        x, y, w, h = 235, 190, 2115, 800
+        start, ende = historie["start"].timestamp(), historie["ende"].timestamp()
+        def punkt(t, n):
+            return (x+w*(t.timestamp()-start)/(ende-start), y+h*(hi-n)/(hi-lo))
+        raster = historie["grain"]
+        self.text(0, 65, f"TimescaleDB · {einheit}", 70, 1200, fett=True)
+        self.text(2350, 65, {"minute":"5-Min.-Werte", "hour":"Stundenwerte", "day":"Tageswerte",
+                            "month":"Monatswerte", "year":"Jahreswerte"}[raster], 60, 1100, self.sub, "rm")
+        for i in range(6):
+            yy = y+i*h/5
+            self.g.line((x, yy, x+w, yy), (130,161,191,110), 3)
+            self.text(x-22, yy, formatieren(hi-i*(hi-lo)/5, "", 2 if hi-lo<10 else 1), 52, 200, self.sub, "rm")
+        from .timescale import BERLIN
+        from datetime import datetime
+        for i in range(5):
+            xx = x+w*i/4
+            t = datetime.fromtimestamp(start+(ende-start)*i/4, tz=BERLIN)
+            label = t.strftime("%H:%M" if raster=="minute" else "%d.%m." if raster in ("hour","day") else "%m.%Y")
+            self.text(xx, 1080, label, 50, 300, self.sub, "mm")
+        for j, (key, name) in enumerate(reihen):
+            c, yy = self.farben[j], 180+j*114
+            self.g.line((2460, yy, 2525, yy), c, 12)
+            self.text(2560, yy, name, 56, 560)
+            ns = [float(werte[t][key]) for t in zeiten if werte[t].get(key) is not None]
+            letzte = sum(ns) if balken and ns else (ns[-1] if ns else None)
+            self.text(3390, yy, formatieren(letzte, " "+einheit, 1), 55, 390, c, "rm", True)
+            alt, altzeit = None, None
+            for t in zeiten:
+                n = werte[t].get(key)
+                if n is None:
+                    alt = None
+                    continue
+                p = punkt(t, float(n))
+                if balken:
+                    breite = min(230, w/max(1, len(zeiten))*.78)/len(reihen)
+                    links = min(x+w-1, p[0]+j*breite)
+                    rechts = max(links, min(x+w, links+breite-1))
+                    self.g.rectangle((links, p[1], rechts, punkt(t, 0)[1]), fill=c)
+                else:
+                    maxabstand = {"minute": 300, "hour": 3600, "day": 90000,
+                                  "month": 32*86400, "year": 367*86400}[raster]+1
+                    if alt is not None and t.timestamp()-altzeit <= maxabstand:
+                        self.g.line((alt, p), c, 11)
+                    self.g.ellipse((p[0]-5,p[1]-5,p[0]+5,p[1]+5), fill=c)
+                alt, altzeit = p, t.timestamp()
+        self.text(2460, 1130, "Summe im Zeitraum" if balken else "Letzter Intervallwert", 48, 900, self.sub)
+
     def _flussband(self, x, ziel, y, versatz, hoehe, farbe):
         """Durchscheinendes Band mit feinen Linien entlang der Flussrichtung."""
         rgb = np.array(ImageColor.getrgb(farbe), dtype=np.float32)
@@ -319,6 +385,8 @@ def zeichnen(basis, d, daten, design, innen):
         tafel.linien(d, daten)
     elif typ in ("leistung", "energie"):
         tafel.fluss(d, daten)
+    elif typ == "timescale":
+        tafel.timescale(daten)
     else:
         tafel.wetter(d, daten)
     inhalt.paste(tafel.bild, (0, kopf))

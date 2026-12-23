@@ -26,6 +26,8 @@ class Options:
     serien_anzahl: int
     log_level: str
     leistung_sensor: str = ""
+    timescale_host: str = "77b2833f-timescaledb"
+    timescale_passwort: str = ""
 
 
 def load(path: Path = OPTIONS_PATH) -> Options:
@@ -35,5 +37,7 @@ def load(path: Path = OPTIONS_PATH) -> Options:
         zeitraffer_anzahl=int(raw.get("zeitraffer_anzahl", 10)),
         serien_anzahl=int(raw.get("serien_anzahl", 7)),
         leistung_sensor=(raw.get("leistung_sensor") or "").strip(),
+        timescale_host=raw.get("timescale_host") or "77b2833f-timescaledb",
+        timescale_passwort=raw.get("timescale_passwort") or "",
         log_level=raw.get("log_level", "info"),
     )

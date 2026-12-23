@@ -110,6 +110,26 @@ class Themen:
         with self._sperre:
             return [tid for tid, thema in self._stand["themen"].items() if thema.get("eigener_kanal")]
 
+    def timescale_vorlagen(self):
+        """Create the initial dashboard library once, without changing any themes."""
+        from .timescale import VORLAGEN
+        with self._sperre:
+            if self._stand.get("timescale_vorlagen"):
+                return
+            alt = self._stand
+            self._stand = copy.deepcopy(alt)
+            dashboards = self._stand.setdefault("dashboards", {})
+            for messreihe, (name, einheit, _) in VORLAGEN.items():
+                dashboards.setdefault("timescale-"+messreihe, dashboard_pruefen(dict(
+                    name=name+" (TimescaleDB)", vorlage="timescale", messreihe=messreihe,
+                    zeitraum="7d" if einheit in ("kWh", "Quelle") else "24h", sensoren=[])))
+            self._stand["timescale_vorlagen"] = True
+            try:
+                self._speichern(streng=True)
+            except ThemenFehler:
+                self._stand = alt
+                raise
+
     def _mit_pfad(self, tid: str) -> dict:
         thema = copy.deepcopy(self._stand["themen"][tid])
         bild = self.ordner / tid / thema.get("hintergrund", "")
@@ -519,9 +539,14 @@ def dashboard_pruefen(d):
         raise ThemenFehler("Dashboard erwartet")
     typ = d.get("vorlage")
     name = str(d.get("name") or "").strip()[:80]
-    if not name or typ not in ("karten", "linien", "wetter", "prognose", "leistung", "energie"):
+    if not name or typ not in ("karten", "linien", "wetter", "prognose", "leistung", "energie", "timescale"):
         raise ThemenFehler("Vorlage und Dashboard-Name auswählen")
     neu = dict(name=name, vorlage=typ, sensoren=[])
+    if typ == "timescale":
+        from .timescale import VORLAGEN, ZEITRAEUME
+        if d.get("messreihe") not in VORLAGEN or d.get("zeitraum") not in ZEITRAEUME:
+            raise ThemenFehler("Timescale-Messreihe und Zeitraum auswählen")
+        return {**neu, "messreihe": d["messreihe"], "zeitraum": d["zeitraum"]}
     gesehen = set()
 
     def quelle(wert, domain="sensor"):
