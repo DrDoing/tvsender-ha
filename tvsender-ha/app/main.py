@@ -53,7 +53,8 @@ def main() -> None:
     signal.signal(signal.SIGTERM, beenden)
     signal.signal(signal.SIGINT, beenden)
     log.info("Playlist: http://<HA-IP>:%d/playlist.m3u", config.PORT)
-    httpd.serve_forever()
+    with httpd:
+        httpd.serve_forever()
     live.join(15)
 
 

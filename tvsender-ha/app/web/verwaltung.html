@@ -373,6 +373,8 @@ async function stand() {
       : "aus (Stille)") : "") +
     zeile("Thema", esc(s.thema.name) + "<br>" + esc(s.thema.hintergrund || "kein Hintergrundbild")) +
     zeile("Werte oben", werte(s.thema.oben)) + zeile("Werte unten", werte(s.thema.unten)) +
+    zeile("Full HD", (s.fullhd || []).map(k => "Kanal " + k.nr + " · " + esc(k.encoder || "Start") +
+      (k.bereit ? " · 1920 × 1080" : " · wird vorbereitet")).join("<br>") || "aus (startet beim Abruf)") +
     zeile("Kanäle", s.kanaele.map(k => k.nr + " " + esc(k.titel)).join(", ")) +
     (s.themenkanaele || []).map(k => zeile(`Kanal ${k.nr} ${k.titel}`, k.aktiv
       ? "läuft seit " + esc(k.laeuft_seit || "…") + (k.programm ? `, ${esc(k.programm.nr)}/${esc(k.programm.von)} ${esc(k.programm.abschnitt)}` : "")

@@ -53,7 +53,7 @@ def kanal_zu(pfad: str, sender):
     return (kanal, treffer.group(2)) if kanal else None
 
 
-def ts_strom(schreiben, ordner: Path, lebt=lambda: None) -> None:
+def ts_strom(schreiben, ordner: Path, lebt=lambda: None, *, beendet=lambda: False, vorlauf=TS_VORLAUF) -> None:
     """Neue HLS-Stuecke nacheinander ausgeben, bis der Player trennt.
 
     Die Stuecknummern steigen immer (auch ueber Laeufe und Neustarts), also
@@ -63,14 +63,14 @@ def ts_strom(schreiben, ordner: Path, lebt=lambda: None) -> None:
     """
     zuletzt = None
     gesendet = time.monotonic()
-    while time.monotonic() - gesendet < TS_STILLSTAND_S:
+    while not beendet() and time.monotonic() - gesendet < TS_STILLSTAND_S:
         lebt()
         try:
             nummern = [int(n) for n in STUECK.findall((ordner / "live.m3u8").read_text(encoding="utf-8"))]
         except OSError:
             nummern = []
         if zuletzt is None and nummern:
-            zuletzt = nummern[-TS_VORLAUF - 1] if len(nummern) > TS_VORLAUF else nummern[0] - 1
+            zuletzt = nummern[-vorlauf - 1] if len(nummern) > vorlauf else nummern[0] - 1
         for nummer in nummern:
             if zuletzt is not None and nummer > zuletzt:
                 try:

@@ -86,14 +86,15 @@
   function abspielen() {
     var kanal = kanaele[aktiv];
     if (!kanal) return;
+    var url = /[?&]aufloesung=1080p(?:&|$)/.test(location.search) ? "/1080p/" + kanal.nr + "/live.m3u8" : kanal.url;
     zeige("");
     letzteZeit = -1; stillstand = 0;
     if (hls) { hls.destroy(); hls = null; }
     if (nativ) {
-      video.src = kanal.url;
+      video.src = url;
     } else if (hlsJs === "da" && window.Hls.isSupported()) {
       hls = new window.Hls({ liveSyncDurationCount: 3 });
-      hls.loadSource(kanal.url);
+      hls.loadSource(url);
       hls.attachMedia(video);
     } else if (hlsJs === "" || hlsJs === "laedt") {
       hlsJsLaden(abspielen);

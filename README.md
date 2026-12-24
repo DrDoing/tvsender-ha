@@ -2,7 +2,7 @@
 
 Home-Assistant-App: macht aus den Bildern und Videos von [liview-ha](https://github.com/DrDoing/liview-ha) Fernsehkanäle für eine IPTV-App, gedacht für einen Hisense Canvas (VIDAA). Sie liest nur aus `/media/liview` über die Datei-Schnittstelle von liview-ha (`index.json`, `latest-any.jpg`, `latest.jpg`, `hintergrund.jpg`). Änderungen stehen in [tvsender-ha/CHANGELOG.md](tvsender-ha/CHANGELOG.md).
 
-Stand **0.20.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
+Stand **0.22.0**: Kanal „Zeitraffer“ mit den neuesten Videos als Endlosschleife, je Serie ein eigener Kanal, Kanal „Live“ mit Kamerabild, Videos und Überblendungen nach einem Ablauf je Thema, Themen als eigene Kanäle (z. B. ein Adventskalender mit Türchen und Fotos), Uhr, Werten aus HA und Radio, auf der Grafikeinheit kodiert, Verwaltungsseite in HA mit Themen für den Live-Kanal, Abspielseite für den TV-Browser, Anmeldung für IPTV Smarters.
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -25,6 +25,19 @@ Im Themeneditor sind Hintergrund und Kanal, Radio, Bildaufteilung mit Kopf- und 
 3. Alternativ eine IPTV-App:
    - **IPTV Smarters Pro** (Anmeldung mit Xtream Codes): Server `http://<HA-IP>:8080`, Benutzer und Passwort beliebig, z. B. `tv` / `tv`.
    - Apps mit M3U-Adresse: `http://<HA-IP>:8080/playlist.m3u`; am Canvas erprobt mit **SS IPTV** (Kanäle als Kacheln, Bedienung mit der Fernbedienung), am PC geht dieselbe Adresse in VLC.
+
+## Full HD für zusätzliche Geräte
+
+Die bisherigen Adressen und die 4K-Ausgabe bleiben erhalten. Für Fernseher mit Full HD gibt es dieselben Kanalnummern in einer zweiten Ausgabe. Die folgenden Pfade an `http://<HA-IP>:8080` anhängen und `<nr>` durch die Kanalnummer ersetzen.
+
+| Verwendung | Pfad |
+|---|---|
+| Durchgehender MPEG-TS für DLNA, Typ `video/mpeg` | `/1080p/<nr>/live.ts` |
+| HLS für einen Kanal | `/1080p/<nr>/live.m3u8` |
+| Senderliste für IPTV-Apps | `/1080p/playlist.m3u` |
+| Abspielseite im Browser | `/?aufloesung=1080p` |
+
+Je Kanal teilen sich alle Full-HD-Player eine Umwandlung der fertigen Originalsegmente. Das Bild wird auf 1920 × 1080 skaliert und als H.264 High Level 4.1 mit 5 Mbit/s Zielrate ausgegeben. Vorhandener AAC-Ton bleibt erhalten. Die Verwaltung zeigt unter „Full HD“ den aktiven Encoder an. Bevorzugt wird VAAPI, bei Ausfall übernimmt libx264 auf der CPU. Nach 35 Sekunden ohne Abruf endet die Umwandlung. Der ursprüngliche Kanal hat seine eigene Nachlaufzeit. Der Kaltstart und die zusätzliche Pufferung können einige Sekunden dauern. Der direkte TS-Latenztest bleibt auf seiner bisherigen Adresse, über Full HD läuft das reguläre Programm.
 
 ## Steuerung aus Home Assistant (Automationen)
 

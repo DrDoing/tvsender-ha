@@ -11,11 +11,12 @@ import json
 import logging
 import re
 import time
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl
 
-from . import direkt, xtream
+from . import direkt, fullhd, xtream
 from .themen import ThemenFehler
 
 log = logging.getLogger("tv_sender.web")
@@ -40,7 +41,17 @@ THEMA = re.compile(r"^/verwaltung/themen/([a-z0-9_-]{1,40})(?:/(hintergrund|akti
 KOERPER_MAX = 16 * 1024 * 1024
 
 
-def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer:
+FULLHD = re.compile(r"^/1080p/([0-9]{1,6})/(live\.m3u8|live\.ts|seg_[0-9]+\.ts)$")
+
+
+def server(port: int, hls_root: Path, sender, verwaltung, *, host='') -> ThreadingHTTPServer:
+    hd = fullhd.FullHD(hls_root, sender, threading.Event())
+
+    class TVServer(ThreadingHTTPServer):
+        def server_close(self):
+            hd.schliessen()
+            super().server_close()
+
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802 - Name aus http.server
             laenge = int(self.headers.get("Content-Length") or 0)
@@ -53,6 +64,12 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
             if pfad.startswith(STEUERUNG):
                 return self._steuerung(pfad, koerper)
             self.do_GET(dict(parse_qsl(koerper.decode("utf-8", "replace"))))
+
+        def do_HEAD(self):
+            treffer = FULLHD.fullmatch(self.path.partition("?")[0])
+            if not treffer or treffer[2] != "live.ts" or not sender.nummer(int(treffer[1])):
+                return self.send_error(404)
+            self._ts_kopf(True)
 
         def do_GET(self, formular: dict | None = None):  # noqa: N802 - Name aus http.server
             pfad, _, abfrage = self.path.partition("?")
@@ -67,6 +84,23 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                 parameter = {**dict(parse_qsl(abfrage)), **(formular or {})}
                 antwort = xtream.api(parameter, self._host(), sender.kanaele())
                 return self._antwort(json.dumps(antwort).encode("utf-8"), "application/json")
+            if pfad == "/1080p/playlist.m3u":
+                liste = _playlist(self._host(), sender.kanaele(), full_hd=True)
+                return self._antwort(liste.encode("utf-8"), "audio/x-mpegurl")
+            if pfad.startswith("/1080p/"):
+                treffer = FULLHD.fullmatch(pfad)
+                kanal = sender.nummer(int(treffer[1])) if treffer else None
+                if not kanal:
+                    return self.send_error(404)
+                lauf = hd.abruf(kanal)
+                if treffer[2] == "live.ts":
+                    return self._ts_strom(lauf, full_hd=True)
+                datei = lauf.ordner / treffer[2]
+                if treffer[2] == "live.m3u8":
+                    _warten(datei, 25)
+                    if not datei.is_file():
+                        return self.send_error(503, "Full HD wird vorbereitet")
+                return self._datei(datei, TYPEN[datei.suffix[1:]])
             strom = xtream.kanal_zu(pfad, sender)
             if strom:
                 kanal, endung = strom
@@ -106,21 +140,31 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
                 return self.send_error(404)
             self._antwort(inhalt, typ)
 
-        def _ts_strom(self, kanal) -> None:
+        def _ts_kopf(self, full_hd):
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mpeg" if full_hd else "video/mp2t")
+            if full_hd:
+                self.send_header("transferMode.dlna.org", "Streaming")
+                self.send_header("contentFeatures.dlna.org", "DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000")
+                self.send_header("Accept-Ranges", "none")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+
+        def _ts_strom(self, kanal, full_hd=False) -> None:
             if getattr(kanal, "latenztest", False):
                 return direkt.senden(self, kanal)
             kanal.benutzt()
-            self.send_response(200)
-            self.send_header("Content-Type", "video/mp2t")
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
+            self._ts_kopf(full_hd)
 
             def schreiben(daten: bytes) -> None:
                 self.wfile.write(daten)
                 self.wfile.flush()
 
             try:
-                xtream.ts_strom(schreiben, hls_root / kanal.name, kanal.benutzt)
+                if full_hd:
+                    xtream.ts_strom(schreiben, kanal.ordner, kanal.benutzt, beendet=lambda: not kanal.is_alive())
+                else:
+                    xtream.ts_strom(schreiben, hls_root / kanal.name, kanal.benutzt)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 log.debug("%s: TS-Strom beendet", self.address_string())
 
@@ -170,7 +214,7 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
             if pfad == VERWALTUNG + "panorama":
                 return self._json(verwaltung.panorama())
             if pfad == VERWALTUNG + "status":
-                return self._json(verwaltung.status())
+                return self._json({**verwaltung.status(), "fullhd": hd.status()})
             if pfad == VERWALTUNG + "leistung":
                 return self._json(verwaltung.leistung.verlauf(alle=True) if verwaltung.leistung else [])
             if pfad == VERWALTUNG + "diagnose":
@@ -284,7 +328,7 @@ def server(port: int, hls_root: Path, sender, verwaltung) -> ThreadingHTTPServer
         def log_message(self, format, *args):  # noqa: A002 - Signatur aus http.server
             log.debug("%s %s", self.address_string(), format % args)
 
-    httpd = ThreadingHTTPServer(("", port), Handler)
+    httpd = TVServer((host, port), Handler)
     httpd.daemon_threads = True
     return httpd
 
@@ -299,17 +343,18 @@ def _json_lesen(koerper: bytes) -> dict:
     return daten
 
 
-def _warten(datei: Path) -> None:
-    ende = time.monotonic() + START_WARTEN_S
+def _warten(datei: Path, timeout=START_WARTEN_S) -> None:
+    ende = time.monotonic() + timeout
     while not datei.is_file() and time.monotonic() < ende:
         time.sleep(0.5)
 
 
-def _playlist(host: str, kanaele: list) -> str:
+def _playlist(host: str, kanaele: list, full_hd=False) -> str:
     zeilen = ["#EXTM3U"]
     for kanal in kanaele:
         zeilen.append(f'#EXTINF:-1 tvg-id="tv_sender.{kanal.name}" tvg-name="{kanal.titel}" tvg-chno="{kanal.nr}" '
                       f'group-title="liview",{kanal.titel}')
-        zeilen.append(f"http://{host}/{kanal.name}/live.m3u8")
+        pfad = f"1080p/{kanal.nr}" if full_hd else kanal.name
+        zeilen.append(f"http://{host}/{pfad}/live.m3u8")
     return "\n".join(zeilen) + "\n"
 

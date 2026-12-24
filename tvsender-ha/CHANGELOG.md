@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.0 – Full HD parallel zu 4K
+
+- Wahlweise 1920 × 1080 über DLNA/MPEG-TS, HLS, eigene M3U-Liste und Browser. Die bisherigen URLs, Kanalnummern und Originalstreams bleiben erhalten.
+- Ein gemeinsamer Encoder pro abgerufenem Full-HD-Kanal mit VAAPI, CPU-Ersatz und automatischer Abschaltung. Die Verwaltung zeigt den Status an.
+
 ## 0.21.0 – TimescaleDB-Energie und Klima
 
 - Lesender PostgreSQL-Zugang über einen eigenen Benutzer und ein Passwort in den App-Optionen.
